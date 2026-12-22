@@ -1,5 +1,5 @@
-"""Build Elevator Redux: assemble, link, make the OMF file and the boot disk, and
-start the emulator.
+"""Build Elevator Redux: assemble, link, make the boot disk, and start
+the emulator.
 
 A small make: each step lists its inputs and outputs, and runs only when an
 output is missing or an input is newer than the oldest output. Assembler
@@ -13,19 +13,17 @@ steps also depend on every file they .include / .incbin (found by scanning).
   --debug     start Crossrunner stopped in its debugger
   --speed     Slow, Normal, Fast, VeryFast or Unlimited (Crossrunner -Speed=)
   --snap      screenshot the Crossrunner window to build/snap.png, SECONDS
-              after launch (default 60: GS/OS takes a while to boot); with
+              after launch (default 20: booting takes about 15); with
               --no-run, right away from the Crossrunner already running.
               Then closes the Crossrunner this build started
   --keep      with --snap: leave Crossrunner running
 
-The program is a GS/OS application (S16, OMF). ld65 can't make OMF, so it is
-linked twice, at $000000 and at $020304; scripts/omf.py finds the addresses
-to fix up by comparing the two, and writes the OMF file (see omf.py).
+The program is a ProDOS 8 system file, at $2000, with the tiles in it.
 
-The disk, disk/elevators.po, is disk/template_800k.po (a GS/OS 6.0.2 system
-without the Finder) with the game added. GS/OS starts the first *.SYS16 file
-it finds, so the program is ELEVATORS.SYS16 on the disk. ABOUT.ELEVATORS is
-src/about.txt, with ProDOS's CR line ends.
+The disk, disk/elevators.po, is disk/template_800k.po (boot blocks and ProDOS
+8) with the game added. ProDOS starts the first *.SYSTEM file it finds, the
+game: ELEVATOR.SYSTEM. ABOUT.ELEVATORS is src/about.txt, with ProDOS's CR line
+ends.
 
 Crossrunner is looked for on PATH, then in %CROSSRUNNER%, then in
 %USERPROFILE%\\OneDrive\\Documents\\Emulators\\Crossrunner.
@@ -46,12 +44,10 @@ IMAGES = os.path.join(ROOT, "images")
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 INCLUDE_DIRS = [SRC, BUILD]
 
-sys.path.insert(0, SCRIPTS)
-import omf      # noqa: E402
 
 PROGRAM = "elevators"
 MODULES = ["elevators"]         # the first is linked first: main at offset 0
-PROBE = f"${omf.PROBE:06X}"
+SYSTEM_FILE = "ELEVATOR.SYSTEM"    # 15 characters, ProDOS's limit
 
 
 class BuildError(Exception):
@@ -137,7 +133,7 @@ def tool(name):
 def make_tiles():
     script = os.path.join(SCRIPTS, "tilesgen.py")
     src = os.path.join(IMAGES, "tiles.png")
-    out = os.path.join(BUILD, "ELEVATORS.DATA")
+    out = os.path.join(BUILD, "tiles.bin")
     step("tiles", [script, src], [out],
          lambda: run([sys.executable, script, "bin", src, out]))
     return out
@@ -147,7 +143,7 @@ def assemble(module):
     source = os.path.join(SRC, module + ".asm")
     obj = os.path.join(BUILD, module + ".o")
     listing = os.path.join(BUILD, module + ".lst")
-    cmd = [tool("ca65"), source, "-o", obj, "-l", listing]
+    cmd = [tool("ca65"), "-g", source, "-o", obj, "-l", listing]
     for d in INCLUDE_DIRS:
         cmd += ["-I", d]
     step(f"assemble {module}.asm", asm_dependencies(source), [obj, listing],
@@ -156,50 +152,14 @@ def assemble(module):
 
 
 def link(objects):
-    """The program at 0 (with its map and labels), and at PROBE."""
+    """The program, with its map and labels."""
     cfg = os.path.join(SRC, "link.cfg")
-    at0 = os.path.join(BUILD, PROGRAM + ".bin")
-    at1 = os.path.join(BUILD, PROGRAM + ".probe")
+    out = os.path.join(BUILD, PROGRAM + ".bin")
     mapfile = os.path.join(BUILD, PROGRAM + ".map")
     labels = os.path.join(BUILD, PROGRAM + ".lbl")
-
-    def action():
-        run([tool("ld65"), "-C", cfg, "-o", at0, "-m", mapfile, "-Ln", labels]
-            + objects)
-        try:
-            run([tool("ld65"), "-C", cfg, "-D", f"ORG={PROBE}", "-o", at1]
-                + objects)
-        except BuildError:
-            raise BuildError(
-                f"the link at {PROBE} failed: a .word or an immediate that "
-                "holds an address must be written .loword(label)")
-    step("link", objects + [cfg], [at0, at1, mapfile, labels], action)
-    return at0, at1, labels
-
-
-def read_labels(path):
-    labels = {}
-    with open(path) as f:
-        for line in f:
-            parts = line.split()
-            if len(parts) == 3 and parts[0] == "al":
-                labels[parts[2].lstrip(".")] = int(parts[1], 16)
-    return labels
-
-
-def make_omf(at0, at1, labels_path):
-    out = os.path.join(BUILD, "ELEVATORS")
-
-    def action():
-        labels = read_labels(labels_path)
-        reserved = []
-        if labels.get("__BUFFER_SIZE__"):
-            reserved.append((labels["__BUFFER_RUN__"], labels["__BUFFER_SIZE__"]))
-        print(f"   omf.py pack ({len(open(at0, 'rb').read())} bytes)")
-        relocs = omf.pack(at0, at1, out, reserved)
-        print(f"   {len(relocs)} addresses to fix up")
-    step("OMF file", [at0, at1, labels_path, os.path.join(SCRIPTS, "omf.py")],
-         [out], action)
+    step("link", objects + [cfg], [out, mapfile, labels],
+         lambda: run([tool("ld65"), "-C", cfg, "-o", out, "-m", mapfile,
+                      "-Ln", labels] + objects))
     return out
 
 
@@ -303,14 +263,12 @@ def main():
                 os.remove(path)
 
     try:
-        tiles = make_tiles()
+        make_tiles()            # first: the program includes them
         objects = [assemble(m) for m in MODULES]
-        at0, at1, labels = link(objects)
-        program = make_omf(at0, at1, labels)
+        program = link(objects)
         about = make_about()
         image = make_disk({
-            "ELEVATORS.SYS16": (program, "S16", "0x0100"),
-            "ELEVATORS.DATA": (tiles, "BIN", "0x3400"),
+            SYSTEM_FILE: (program, "SYS", "0x2000"),
             "ABOUT.ELEVATORS": (about, "TXT", "0x0000"),
         })
         emulator = None
@@ -318,7 +276,7 @@ def main():
             fresh_disk(os.path.join(BUILD, PROGRAM + ".po"), image)
             emulator = start_emulator(image, args.debug, args.speed)
         if args.snap is not None:
-            wait = args.snap if args.snap >= 0 else (0 if args.no_run else 60)
+            wait = args.snap if args.snap >= 0 else (0 if args.no_run else 20)
             try:
                 snap(emulator.pid if emulator else None, wait)
             finally:

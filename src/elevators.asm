@@ -8,63 +8,55 @@
 ; disassembly, which builds the 1991 file byte for byte, is in the Elavators
 ; project.
 ;
-; A GS/OS application (S16): one code segment that the System Loader puts
-; anywhere and fixes up, so the data bank is set with phk / plb and the
-; hardware is reached with long addresses. The tiles are in ELEVATORS.DATA.
+; A ProDOS 8 system file, ELEVATOR.SYSTEM: ProDOS loads it at $2000 in bank 0,
+; tiles and all, and starts it in emulation mode. It runs in native mode and
+; uses no toolbox; the screen, in bank $E1, is reached with long addresses.
 
         .p816
         .include "iigs.inc"
 
-; The direct page (GS/OS gives us one)
-handle  = $00           ; the sound tools' direct page, while it is set up
-src     = $04           ; a tile (long pointer)
-dst     = $08           ; the screen (long pointer)
-back    = $0C           ; spriteBack (long pointer)
+; The direct page: $80 up is free under ProDOS 8
+src     = $80           ; a tile (long pointer)
+dst     = $84           ; the screen (long pointer)
+back    = $88           ; spriteBack (long pointer)
 
 .segment "CODE"
 
-; The program starts here, from GS/OS: native mode, 16-bit registers.
-; Start the tools, load the tiles and set up the title screen.
+; The program starts here, from ProDOS: emulation mode. Check that this is a
+; IIGS, then go to native mode, to stay there until we quit.
 main:
+        .a8
+        .i8
+        sec
+        jsr IDROUTINE
+        bcc isIIgs
+        jmp notIIgs
+isIIgs:
+        sta KBDSTRB
+        clc
+        xce
+        rep #$30
         .a16
         .i16
         phk
         plb
-        TOOL TLStartUp
-        TOOL MTStartUp
-        pha
-        TOOL MMStartUp
-        pla
-        sta myID
-        pha
-        pha
-        pea $0000
-        pea $0100
-        lda myID
-        pha
-        pea $C005
-        pea $0000
-        pea $0000
-        TOOL NewHandle
-        pla
-        sta handle
-        pla
-        sta handle+2
-        lda [handle]
-        pha
-        TOOL SoundStartUp
-        TOOL IMStartUp
-        pea $0000
-        TOOL InitMouse
-        jsr loadTiles
+
+; Keep the video settings to put back when we quit, then set up a 40-column
+; text screen with MouseText.
+        sep #$20
+        .a8
         lda CLOCKCTL
         sta oldBorder
         lda TBCOLOR
         sta oldTextColor
-        sec
-        xce
-        .a8
-        .i8
+        lda NEWVIDEO
+        sta oldVideo
+        lda SHADOW
+        sta oldShadow
+        lda RD80VID
+        sta old80Columns
+        lda RDALTCHAR
+        sta oldAltChar
         lda CLOCKCTL
         and #$F0
         ora #$05
@@ -73,11 +65,8 @@ main:
         sta TBCOLOR
         sta CLR80VID
         sta SETALTCHAR
-        clc
-        xce
-        rep #$30
+        rep #$20
         .a16
-        .i16
         ldx #$0000
 showTitle:
         lda titleText,x
@@ -136,21 +125,34 @@ waitTitleKey:
         sta KBDSTRB
         lda KBD
         and #$007F
+        cmp #KEY_ESC
+        bne notEscape
+        jmp quit
+notEscape:
         cmp #$004C
         bne startGame
         inc cheat
 
-; Super Hi-Res, not shadowed (we draw straight to bank $E1).
+; No shadowing: we draw straight to bank $E1, and it would slow down writes to
+; our own variables, which are where hi-res page 1 is.
 startGame:
+        sep #$20
+        .a8
         lda SHADOW
-        ora #$0008
+        ora #SHADOW_NONE
         sta SHADOW
+        rep #$20
+        .a16
 
 ; A new game: Super Hi-Res on, building 1, three men.
 newGame:
+        sep #$20
+        .a8
         lda NEWVIDEO
-        ora #$00C0
+        ora #$C0
         sta NEWVIDEO
+        rep #$20
+        .a16
         stz buildingIndex
         lda #$2328
         sta delay
@@ -184,66 +186,101 @@ nextBuilding:
         stz hit
         stz dyingTime
 
-; Each frame: elevators, keyboard, the man, then the mouse button
-; (quits) and a delay loop that sets the speed.
+; Each frame: elevators, keyboard (Esc quits), the man, then a delay loop
+; that sets the speed.
 gameLoop:
         jsr moveElevators
         jsr readKeys
         jsr moveMan
-        jsr readMouse
-        lda mouseButton
-        bne quit
         ldx delay
 delayLoop:
         dex
         bne delayLoop
         bra gameLoop
 
-; Put the screen back as it was, shut the tools down and quit.
+; Put the video settings back as they were and quit to ProDOS.
 quit:
-        jsr eraseSprite
-        sec
-        xce
+        sep #$20
         .a8
-        .i8
+        lda old80Columns
+        bpl restoreAltChar      ; it was 40 columns, as it is now
         sta SET80VID
-        clc
-        xce
-        rep #$30
-        .a16
-        .i16
-        lda NEWVIDEO
-        and #$FF7F
+restoreAltChar:
+        lda oldAltChar
+        bmi restoreVideo        ; MouseText was on, as it is now
+        sta CLRALTCHAR
+restoreVideo:
+        lda oldVideo
         sta NEWVIDEO
+        lda oldShadow
+        sta SHADOW
         lda oldBorder
         sta CLOCKCTL
         lda oldTextColor
         sta TBCOLOR
-        TOOL IMShutDown
-        TOOL SoundShutDown
-        lda myID
-        pha
-        TOOL MMShutDown
-        TOOL MTShutDown
-        TOOL TLShutDown
-        PRODOS16 P16_QUIT, quitParams
-quitPadding:
-        .word $F000
+        rep #$20
+        .a16
+        sta KBDSTRB
+        sec
+        xce                     ; emulation mode, for ProDOS
+        .a8
+        .i8
+quitProDOS:
+        jsr MLI
+        .byte MLI_QUIT
+        .addr quitParams
+        brk                     ; QUIT doesn't return
+quitParams:                     ; 4 parameters, all 0
+        .byte 4, 0
+        .word $0000
+        .byte 0
+        .word $0000
 
-; Arrow keys turn the man around (not while he climbs). While he is
-; dying, after a while any key brings the next man.
+; Not a IIGS: say so, wait for a key and quit. Still in emulation mode, and
+; only 6502 instructions.
+notIIgs:
+        .a8
+        .i8
+        jsr HOME
+        ldx #$00
+notIIgsLoop:
+        lda notIIgsText,x
+        beq notIIgsKey
+        ora #$80
+        jsr COUT
+        inx
+        bne notIIgsLoop
+notIIgsKey:
+        lda a:.loword(KBD)
+        bpl notIIgsKey
+        sta a:.loword(KBDSTRB)
+        jmp quitProDOS
+notIIgsText:
+        .byte "ELEVATORS NEEDS AN APPLE IIGS.", $0D
+        .byte "PRESS ANY KEY TO EXIT", 0
+
+; Esc quits, at any time. The arrow keys turn the man around (not while he
+; climbs: the key waits until he is up). While he is dying, after a while any
+; other key brings the next man.
 readKeys:
         .a16
         .i16
-        lda manDir
-        cmp #$0004
-        beq readKeysDone
         lda KBD
         sta key
         and #$0080
+        beq readKeysDone
+        lda key
+        and #$007F
+        cmp #KEY_ESC
+        beq escapePressed
+        lda manDir
+        cmp #$0004
         bne keyPressed
 readKeysDone:
         rts
+escapePressed:
+        pla                     ; readKeys' return address: we don't go back
+        jmp quit
 keyPressed:
         sta KBDSTRB
         lda dyingTime
@@ -254,13 +291,13 @@ keyPressed:
 notDying:
         lda key
         and #$007F
-        cmp #$0008
+        cmp #KEY_LEFT
         bne notLeft
         lda #$0002
         sta manDir
         rts
 notLeft:
-        cmp #$0015
+        cmp #KEY_RIGHT
         bne notRight
         lda #$0000
         sta manDir
@@ -308,11 +345,15 @@ continueGame:
         jmp gameLoop
 
 ; Text screen: GAME OVER with the high score and this game's score;
-; waits for a key.
+; waits for a key (Esc quits).
 showGameOver:
+        sep #$20
+        .a8
         lda NEWVIDEO
-        and #$FF3F
+        and #$3F
         sta NEWVIDEO
+        rep #$20
+        .a16
         ldx #$0000
 gameOverLine:
         lda gameOverText,x
@@ -363,8 +404,15 @@ gameOverKey:
         lda KBD
         and #$0080
         beq gameOverKey
+        lda KBD
+        and #$007F
+        cmp #KEY_ESC
+        beq gameOverEscape
         sta KBDSTRB
         rts
+gameOverEscape:
+        pla                     ; the return address: we don't go back
+        jmp quit
 
 ; One more floor climbed: the score is two digits, scoreTens:scoreOnes.
 addFloor:
@@ -392,6 +440,7 @@ moveMan:
 dyingStep:
         cmp #$00C8
         bne drawDeadMan
+        pla                     ; moveMan's return address: we don't go back
         jmp nextMan
 drawDeadMan:
         lda manX
@@ -481,6 +530,7 @@ drawMan:
         ldx #$0000
         ldy #$0000
         lda animFrame
+        clc
         adc manDir
         jsr drawSprite
         stz offsetX
@@ -616,6 +666,7 @@ drawBuilding:
         lda elevatorTiles,y
         sta elevatorTile
         sta elevator5Tile
+        clc
         adc #$0002
         sta elevator2Tile
         adc #$0002
@@ -726,20 +777,22 @@ drawStatus:
         ldy #$0001
         lda #$0030
         jsr drawTile
-        clc
         ldx #$0013
         ldy #$0001
         lda building
+        clc
         adc #$0030
         jsr drawTile
         ldx #$0013
         ldy #$0003
         lda scoreOnes
+        clc
         adc #$0030
         jsr drawTile
         ldx #$0012
         ldy #$0003
         lda scoreTens
+        clc
         adc #$0030
         jsr drawTile
         ldx #$0012
@@ -749,49 +802,29 @@ drawStatus:
         ldx #$0013
         ldy #$0005
         lda menLeft
+        clc
         adc #$0030
         jsr drawTile
         rts
 
-; Unused: wait for the mouse button to go down and up again.
-waitClick:
-        jsr readMouse
-        lda mouseButton
-        beq waitClick
-waitClickUp:
-        jsr readMouse
-        lda mouseButton
-        bne waitClickUp
-        rts
-
-; mouseButton = the mouse button ($8000 while it is down).
-readMouse:
-        pha
-        pha
-        pha
-        TOOL ReadMouse
-        pla
-        and #$8000
-        sta mouseButton
-        pla
-        pla
-        rts
-
-; QUIT's parameters (ProDOS 16): no pathname, flags 0
-quitParams:
-        .word $0000,$0000,$0000,$0000
-mouseButton:
-        .word $0000
 loopX:
         .word $0000
 loopY:
         .word $0000
 
-; The border and text colors when we started, to put back
+; The video soft switches when we started, to put back: a byte each
 oldBorder:
-        .word $0000
+        .byte $00
 oldTextColor:
-        .word $0000
+        .byte $00
+oldVideo:
+        .byte $00
+oldShadow:
+        .byte $00
+old80Columns:                   ; bit 7: on
+        .byte $00
+oldAltChar:                     ; bit 7: on
+        .byte $00
 
 ; The title screen, 40 x 24 text, in the alternate character set (so
 ; $40-$5F are MouseText: Z and _ are the box's sides, L the bottom, S a
@@ -819,7 +852,7 @@ titleLine9:
 titleLine10:
         TEXTLINE " try and ascend 8 buildings.  To exit   "
 titleLine11:
-        TEXTLINE " the program, click the mouse button.   "
+        TEXTLINE " the program, press Esc.                "
 titleLine12:
         TEXTLINE "           === Good Luck ===            "
 titleLine13:
@@ -959,9 +992,9 @@ drawTile:
         asl a
         asl a
         clc
-        adc tiles
+        adc #tiles
         sta src
-        lda tilesBank
+        lda #^tiles
         sta src+2
         lda screenBank
         sta dst+2
@@ -1044,9 +1077,9 @@ drawSprite:
         asl a
         asl a
         clc
-        adc tiles
+        adc #tiles
         sta src
-        lda tilesBank
+        lda #^tiles
         sta src+2
         lda screenBank
         sta dst+2
@@ -1110,6 +1143,7 @@ drawSpriteLine:
         lda #$0008
         adc src
         sta src
+        clc
         lda #$0008
         adc back
         sta back
@@ -1168,10 +1202,9 @@ drawY:
 screen:
         .word $2000
 screenBank:
-        .byte $E1
+        .word $00E1
 
-.segment "BUFFER"     ; reserved: in the OMF file as DS
-        .res 1
+.segment "BSS"        ; not in the file, and not cleared
 
 ; What is under the man: 16 lines of 8 bytes
 spriteBack:
@@ -1180,7 +1213,7 @@ spriteBack:
 ; And where it was
 spriteAddr:
         .res 2
-.segment "DATA"
+.segment "CODE"
 
 ; Fill the screen with color 1, SCBs 0 (320 mode, palette 0), and set
 ; palette 0.
@@ -1206,10 +1239,6 @@ fillSCBs:
         iny
         cpy #$7DC8
         bne fillSCBs
-        lda tiles
-        sta src
-        lda tilesBank
-        sta src+2
         ldy #$7E00
         ldx #$0000
 setPalette:
@@ -1228,16 +1257,6 @@ palette:
         .word $0000,$0555,$0777,$0AAA,$0CCC,$0B63,$0846,$0D00
         .word $000F,$0FF0,$00F0,$0070,$0520,$0630,$00DF,$0FFF
 
-; Our memory ID, from MMStartUp
-myID:
-        .word $0000
-
-; Where ELEVATORS.DATA was loaded (a long address)
-tiles:
-        .word $0000
-tilesBank:
-        .word $0000
-
 ; Added to drawTile's position: bytes and lines
 offsetX:
         .word $0000
@@ -1249,87 +1268,6 @@ seedHigh:
         .word $3877
 seedLow:
         .word $2093
-
-; Read ELEVATORS.DATA into memory of its own (ProDOS 16 calls).
-loadTiles:
-        .a16
-        .i16
-        PRODOS16 P16_OPEN, openParams
-        lda openParams
-        sta eofParams
-        sta newlineParams
-        sta readParams
-        sta closeParams
-        PRODOS16 P16_GET_EOF, eofParams
-        pha
-        pha
-        lda eofHigh
-        pha
-        lda eofLow
-        pha
-        lda myID
-        pha
-        pea $C018
-        pea $0000
-        pea $0000
-        TOOL NewHandle
-        phd
-        tsc
-        tcd
-        lda [$03]
-        sta readBuffer
-        sta tiles
-        ldy #$0002
-        lda [$03],y
-        sta readBufferBank
-        sta tilesBank
-        pld
-        pla
-        pla
-        lda eofLow
-        sta readCount
-        lda eofHigh
-        sta readCountHigh
-        PRODOS16 P16_NEWLINE, newlineParams
-        PRODOS16 P16_READ, readParams
-        PRODOS16 P16_CLOSE, closeParams
-        rts
-
-; OPEN: ref_num, pathname, io_buffer
-openParams:
-        .word $0000
-        .dword dataName
-        .word $0000,$0000
-dataName:
-        .byte 14,"ELEVATORS.DATA"
-
-; GET_EOF: ref_num, eof
-eofParams:
-        .word $0000
-eofLow:
-        .word $0000
-eofHigh:
-        .word $0000
-
-; NEWLINE: ref_num, enable_mask, newline_char
-newlineParams:
-        .word $0000,$0000,$0000
-
-; READ: ref_num, data_buffer, request_count, transfer_count
-readParams:
-        .word $0000
-readBuffer:
-        .word $0000
-readBufferBank:
-        .word $0000
-readCount:
-        .word $0000
-readCountHigh:
-        .word $0000,$0000,$0000
-
-; CLOSE: ref_num
-closeParams:
-        .word $0000
 
 ; A = a random number of X bits.
 random:
@@ -1370,3 +1308,7 @@ randomTemp:
         .word $0000
 randomMask:
         .word $0000
+
+; The tiles, 128 bytes each, from images/tiles.png (scripts/tilesgen.py)
+tiles:
+        .incbin "tiles.bin"

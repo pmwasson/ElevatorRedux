@@ -1,6 +1,6 @@
-"""The tiles (ELEVATORS.DATA) as a PNG, to draw in Aseprite, and back.
+"""The tiles (tiles.bin) as a PNG, to draw in Aseprite, and back.
 
-ELEVATORS.DATA is 71 tiles of 16 x 16 pixels, Super Hi-Res 320 mode: 4 bits
+tiles.bin is 71 tiles of 16 x 16 pixels, Super Hi-Res 320 mode: 4 bits
 a pixel (the left one in the high nibble), 8 bytes a line, 128 bytes a tile,
 tile N at N * 128. drawTile copies a tile over the screen; drawSprite (the
 man) ANDs it on, so his color 15 ($F) pixels let the background through.
@@ -10,8 +10,8 @@ left), indexed color with the game's palette (palette 0, as clearScreen sets
 it): edit the pixels, keep the palette's order. The empty places after the
 last tile are ignored.
 
-    python3 tilesgen.py png ELEVATORS.DATA tiles.png   the tiles as a sheet
-    python3 tilesgen.py bin tiles.png ELEVATORS.DATA   the sheet as the file
+    python3 tilesgen.py png tiles.bin tiles.png   the tiles as a sheet
+    python3 tilesgen.py bin tiles.png tiles.bin   the sheet as the file
 
 Which tile is which (the game's tile numbers):
     0-5    the man (ANDed on): running right (0, 1), left (2, 3), climbing (4, 5)

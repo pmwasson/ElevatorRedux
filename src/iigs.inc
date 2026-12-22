@@ -1,17 +1,25 @@
-; Apple IIGS: the hardware, toolbox and ProDOS 16 calls that Elevators uses.
+; Apple IIGS: the hardware, ROM and ProDOS 8 calls that Elevators uses.
 
 ; ---------------------------------------------------------------------------
-; Soft switches, in bank $E1 (long addresses, so they work in any data bank)
+; Soft switches, in bank $E1 (long addresses, so they work in any data bank).
+; A byte each: use an 8-bit accumulator, or the next one is touched too.
 ; ---------------------------------------------------------------------------
 KBD         = $E1C000   ; the last key, bit 7 set until KBDSTRB
 CLR80VID    = $E1C00C   ; 40-column text
 SET80VID    = $E1C00D   ; 80-column text
+CLRALTCHAR  = $E1C00E   ; the normal character set
 SETALTCHAR  = $E1C00F   ; the alternate character set: MouseText
 KBDSTRB     = $E1C010   ; clears the key's bit 7
+KEY_LEFT    = $08
+KEY_RIGHT   = $15
+KEY_ESC     = $1B
+RDALTCHAR   = $E1C01E   ; bit 7: the alternate character set is on
+RD80VID     = $E1C01F   ; bit 7: 80-column text is on
 TBCOLOR     = $E1C022   ; text color (high nibble) and background (low)
 NEWVIDEO    = $E1C029   ; bit 7: Super Hi-Res on, bit 6: linear
 CLOCKCTL    = $E1C034   ; low nibble: the border color
-SHADOW      = $E1C035   ; bit 3 set: don't shadow Super Hi-Res
+SHADOW      = $E1C035   ; what not to shadow, a bit each
+SHADOW_NONE = $1E       ; no hi-res or Super Hi-Res page (text still is)
 
 ; Text page 1, in bank $E0 (the screen itself, not its shadow in bank 0)
 TEXTPAGE    = $E00400
@@ -26,46 +34,14 @@ SHR_SCB     = $9D00     ; a byte for each line: mode and palette
 SHR_PALETTE = $9E00     ; 16 palettes of 16 colors, $0RGB
 
 ; ---------------------------------------------------------------------------
-; The toolbox: TOOL name (X = the call, then the dispatcher)
+; ROM routines and ProDOS 8 (emulation mode only)
 ; ---------------------------------------------------------------------------
-Dispatcher  = $E10000
+IDROUTINE   = $FE1F     ; called with carry set: a IIGS clears it
+HOME        = $FC58     ; clear the text screen
+COUT        = $FDED     ; print A (bit 7 set)
 
-.macro TOOL call
-        ldx #call
-        jsl Dispatcher
-.endmacro
-
-TLStartUp       = $0201
-TLShutDown      = $0301
-MMStartUp       = $0202     ; -> memory ID
-MMShutDown      = $0302     ; memory ID
-NewHandle       = $0902     ; size (long), ID, attributes, address (long) -> handle
-MTStartUp       = $0203
-MTShutDown      = $0303
-ReadMouse       = $1703     ; -> status and mode, Y, X
-InitMouse       = $1803     ; slot (0: find it)
-SoundStartUp    = $0208     ; direct page
-SoundShutDown   = $0308
-IMStartUp       = $020B
-IMShutDown      = $030B
-
-; ---------------------------------------------------------------------------
-; ProDOS 16: PRODOS16 call, parameters
-; ---------------------------------------------------------------------------
-ProDOS16    = $E100A8
-
-.macro PRODOS16 call, params
-        jsl ProDOS16
-        .word call
-        .dword params
-.endmacro
-
-P16_OPEN    = $10
-P16_NEWLINE = $11
-P16_READ    = $12
-P16_CLOSE   = $14
-P16_GET_EOF = $19
-P16_QUIT    = $29
+MLI         = $BF00     ; jsr MLI / .byte call / .addr parameters
+MLI_QUIT    = $65
 
 ; ---------------------------------------------------------------------------
 ; TEXTLINE "...": a 40-column line of the text screen, in the alternate
