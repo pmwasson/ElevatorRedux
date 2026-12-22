@@ -1,0 +1,19 @@
+===================
+Elevators  vers 1.0                                               Jan. 31, 1991
+===================
+
+Elevators is a simple game to play.  Just use the right and the left arrow
+keys to move your man back and forth on the screen, avoiding the elevators
+that move up and down.  After you start running, you can't stop, unless you
+come upon a wall.  To wait for an elevator to go by you must alternate running
+right and left quickly.  When you get complete across a level, you will climb
+the ladder up to the next level.  There are 8 building, each one having
+faster elevators!
+It was written in APW assemble and I will give out the source code if anyone
+is interested.  It is ShareWare.  If you love it, send ***; if you hate it,
+deleted it, and if your middle of the road, give me **.  
+I have another game (with better graphics) thats 90% finished so keep your eyes
+open.
+
+Paul Wasson
+**********************
