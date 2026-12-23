@@ -1206,7 +1206,8 @@ shaftLoop:
 ; whatever was behind him anyway.
 DECOR_MIN    = 3
 DECOR_MAX    = 10
-DECOR_INSIDE = 2                ; at least; and at least 1 on the roof
+DECOR_INSIDE = 2                ; at least; and at least 1 on the roof,
+DECOR_ROOFS  = 4                ; at most
 DECOR_TILE   = 11               ; a picture, a vase; from DECOR_ROOF, an aerial, a chimney
 DECOR_ROOF   = 2
 decorate:
@@ -1218,14 +1219,19 @@ decorate:
         asl a
         sta decorEnd
         stz decorIndex
+        stz decorRoofs
 decorNext:
         ldx #$0002
         jsr random
         ldy decorIndex
         beq decorOnRoof
         cpy #(1 + DECOR_INSIDE) * 2
-        bcs decorPicked
-        and #DECOR_ROOF - 1     ; inside: a picture or a vase
+        bcc decorInside
+        ldy decorRoofs
+        cpy #DECOR_ROOFS
+        bcc decorPicked
+decorInside:
+        and #DECOR_ROOF - 1     ; a picture or a vase
         bra decorPicked
 decorOnRoof:
         ora #DECOR_ROOF         ; an aerial or a chimney
@@ -1273,6 +1279,10 @@ decorTaken:
         inx
         bra decorTaken
 decorFree:
+        lda decorY
+        bne decorDraw
+        inc decorRoofs
+decorDraw:
         lda decorKind
         clc
         adc #DECOR_TILE
@@ -2054,8 +2064,10 @@ stickTaps:
 buttonDown:
         .res 2
 
-; Decorations: the next one's index (2 bytes each) and where to stop, which it is
-; (0-3), its column and row, and those of all of them (row * 256 + column)
+; Decorations: how many are on the roof, the next one's index (2 bytes each) and
+; where to stop, which it is (0-3), its column and row, and those of all of them (row * 256 + column)
+decorRoofs:
+        .res 2
 decorIndex:
         .res 2
 decorEnd:
