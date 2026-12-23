@@ -99,6 +99,9 @@ Built on Windows. The README has the game and the layout.
   each; `clearScreen` puts palette 0 back). 3 rockets of 16 stars; each star keeps
   the screen under it, and they come off in the opposite order. Drawing takes up to
   64 lines, and everything about 240 of the 262: no room for more stars.
+- The buildings go from normal to crazy (the user's order): business men, tiny men,
+  monsters, strange objects, two of each; green and yellow walls last. The roof of
+  the win screen is red brick, whatever the last building is (the user's choice).
 - Decorations: `decorate` puts 3-10 in each building (1 to 4 on the
   roof, at least 2 inside), picked at random when it is
   drawn: pictures and vases (tiles 11, 12) on the floors between the shafts,

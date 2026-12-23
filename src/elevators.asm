@@ -1528,12 +1528,15 @@ ladderTile:
 
 ; For each building: the wall tile, the ladder's top tile and the first
 ; elevator tile
+; They go from normal to crazy: business men, tiny men, monsters, then strange
+; objects; and the walls are wood, red, brown, wood, brown, red, gray and, at the end,
+; green with yellow circles.
 wallTiles:
-        .word $0006,$003E,$0040,$0042,$0044,$003E,$0006,$0044
+        .word 68, 62, 6, 68, 6, 62, 64, 66
 ladderTiles:
-        .word $0009,$003F,$0041,$0043,$0045,$003F,$0009,$0045
+        .word 69, 63, 9, 69, 9, 63, 65, 67
 elevatorTiles:
-        .word $0010,$0018,$0020,$0028,$0018,$0010,$0020,$0028
+        .word 24, 24, 32, 32, 16, 16, 40, 40
 
 ; Wait for the start of the next vertical blank.
 waitVBL:
@@ -2160,7 +2163,7 @@ winPicture:                     ; the letters, and what is on the roof
         ldx #ROOF_LINE * 160
 winRoof:
         phx
-        lda #$0006              ; bricks
+        lda #62                 ; red bricks
         jsr tileAddress
         jsr drawBlock
         pla
@@ -2283,6 +2286,8 @@ skyColor:
         iny
         cpy #32
         bne skyPalette
+        lda #$0D00              ; the last one has the roof: its bricks' own red
+        sta SHR_BANK + SHR_PALETTE + 15 * 32 + 7 * 2
         ldx #$0000
         sep #$20
         .a8
