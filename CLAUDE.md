@@ -51,8 +51,9 @@ Built on Windows. The README has the game and the layout.
   is a sixth slower.
 - `drawScene` takes the man off (`spriteBack`), draws the elevators with the
   lines of shaft they leave (`elevatorDrawn`: where each was), then the man on
-  top (`saveBack`, `drawMasked`: ANDed on). It has to finish before the beam
-  gets to line 32, 94 lines after line 200: it takes 76. The status is
+  top (`saveBack`, then `drawMasked`: ANDed on; or `drawDead`: the squashed
+  man, tile 10, where color 1 is see-through). It has to finish before the beam
+  gets to line 32, 94 lines after line 200: it takes 77. The status is
   drawn after that, only when it changes.
 - The drawing loops are unrolled, with the direct page on the tile and the data
   bank at $E1: no variables in there without `f:`.
@@ -80,11 +81,6 @@ Keep to these (each step of the game still does what the 1991 code did):
 - `clc` before the `adc`s that relied on carry being clear.
 - Synced to the vertical blank, no flicker, and the man no longer cuts into the
   elevators.
-
-## Known problems
-
-- The squashed man (tile 10) is drawn as a solid box: its gray hides the shaft
-  and part of an elevator behind him. He is red, so he can't be ANDed on.
 
 ## Ideas for modernizing (not done yet)
 

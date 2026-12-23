@@ -35,6 +35,7 @@ isIIgs:
         .i16
         phk
         plb
+        jsr makeDeadMan
 
 ; Keep the video settings to put back when we quit, then set up a 40-column
 ; text screen with MouseText.
@@ -1031,9 +1032,7 @@ shaftDone:
         jsr drawMasked
         bra manDone
 drawDeadMan:
-        lda #$000A
-        jsr tileAddress
-        jsr drawBlock
+        jsr drawDead
 manDone:
         lda statusChanged
         beq statusDone
@@ -1139,6 +1138,56 @@ drawMasked:
         pld
         rts
 
+; Draw the squashed man onto what saveBack just saved.
+drawDead:
+        SCREENBANK
+        .repeat 16, row
+        .repeat 4, col
+        lda f:spriteBack + row * 8 + col * 2
+        and f:deadMask + row * 8 + col * 2
+        ora f:deadImage + row * 8 + col * 2
+        sta a:SHR_PIXELS + row * 160 + col * 2,x
+        .endrepeat
+        .endrepeat
+        plb
+        rts
+
+; Get the squashed man ready to draw. He is red, so he can't just be ANDed on
+; like the running man: in his tile, color 1 (the background's gray) is the
+; part to see through. deadMask is $F there and 0 on him, deadImage the
+; opposite: 0 there and his own colors on him.
+DEAD_TILE = tiles + 10 * 128
+makeDeadMan:
+        ldx #$007F
+        sep #$20                ; a byte, 2 pixels, at a time
+        .a8
+deadPixels:
+        stz deadMask,x
+        lda DEAD_TILE,x
+        and #$F0
+        cmp #$10
+        bne deadRight
+        lda #$F0
+        sta deadMask,x
+deadRight:
+        lda DEAD_TILE,x
+        and #$0F
+        cmp #$01
+        bne deadPixelsDone
+        lda #$0F
+        ora deadMask,x
+        sta deadMask,x
+deadPixelsDone:
+        lda deadMask,x
+        eor #$FF
+        and DEAD_TILE,x
+        sta deadImage,x
+        dex
+        bpl deadPixels
+        rep #$20
+        .a16
+        rts
+
 ; Draw Y lines of an elevator shaft: the lines of its tile are all the same.
 drawShaft:
         phd
@@ -1175,6 +1224,12 @@ spriteBack:
 ; And where it was: an offset on the screen
 manAddr:
         .res 2
+
+; The squashed man, from makeDeadMan
+deadMask:
+        .res 128
+deadImage:
+        .res 128
 .segment "CODE"
 
 ; Fill the screen with color 1, SCBs 0 (320 mode, palette 0), and set
