@@ -56,6 +56,12 @@ Built on Windows. The README has the game and the layout.
   gets to its place or past it is put exactly there.
 - Controls: the man runs while an arrow key is held (bit 7 of `KBDSTRB`, read:
   a key is down), and climbs by himself. Esc quits.
+- Joystick: like HalfByteHero, looked at only twice while drawing, for left, middle
+  or right (`stickTaps`): `drawElevators` starts its timer, and looks after 1 and 3
+  elevators, 10-12 and 29-35 lines later (the middle is about 23, the right 44).
+  Changing how elevators are drawn can move these. Timer still running a refresh
+  later = no joystick (`stickFound`), checked every time. A new press of a button
+  (`checkButton`) is like a key. An arrow key goes before the joystick.
 - Elevators: all at one speed in a building (it never changes), from floor to
   floor, parked at each for a random time. The lamps, 2 x 2 pixels in
   both top corners of the tile if it goes up (next), both bottom corners if down
@@ -85,7 +91,8 @@ Built on Windows. The README has the game and the layout.
   off or on. The samples are synthesized by `scripts/sfxgen.py`, bigger ones
   first. Claude can't hear them: the user judges how they sound.
 - Score: floors climbed, two digits (`scoreTens`:`scoreOnes`), plus a high
-  score kept while the program runs. After building 8 the game quits.
+  score kept while the program runs. After building 8 the
+  end screen says "You Won!!" instead of "Game Over" (`won`).
 - Unused code left in: `setSeed`. Unused tiles: 11, 12 were
   meant to decorate the inside of the buildings, 13, 14 (aerial, chimney)
   their tops; 70 is black. 71-78 are the title's letters.
@@ -118,8 +125,8 @@ Keep to these:
   the refreshes since he was hit, so it can pick one. `makeDeadMan` and `drawDead`
   handle one tile now (color 1 is see-through).
 
-Others: a way back to the title instead of quitting; save the high score; a win
-screen after building 8 (it only plays a tune now).
+Others: a way back to the title instead of quitting; save the high score; a
+fancier win screen (it is the game over screen with other words).
 
 ## Coding conventions
 

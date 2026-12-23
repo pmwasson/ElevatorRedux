@@ -17,7 +17,7 @@
         .include "sounds.inc"   ; build/, from sfxgen.py
 
         .import soundInit, soundShutdown, updateSound, startTune, toggleSound
-        .import soundWanted, tuneNext
+        .import soundWanted
         .import tuneFloor, tuneBuilding, tuneGameOver, tuneHighScore, tuneWin
         .import tuneTitle
 
@@ -138,6 +138,9 @@ titleShaft:
         lda #$0001              ; they are in line now
         sta titleChime
         stz titlePause
+        stz stickTimed
+        lda #$0001              ; a button has to be let go first
+        sta buttonDown
         jsr drawLetters
         jsr waitVBL
         sep #$20
@@ -148,7 +151,7 @@ titleShaft:
         rep #$20
         .a16
 
-; Until a key is pressed, move the letters, and stir the random seed. L turns on
+; Until a key or a joystick button is pressed, move the letters, and stir the random seed. L turns on
 ; the cheat (the man can't be hit), S turns the sound off or on, Esc quits. Each
 ; time the letters are in line there is a chime, and they wait for a beat.
 waitTitleKey:
@@ -174,6 +177,8 @@ lettersMoved:
         jsr waitVBL
         jsr drawLetters
         jsr updateSound
+        jsr checkButton
+        bne startGame
         lda KBD
         and #$0080
         beq waitTitleKey
@@ -393,7 +398,8 @@ notIIgsText:
 
 ; Esc quits, and S turns the sound off or on, at any time. The man runs while the
 ; right or left arrow key is held down, and stops when it is let go; with both, the
-; last one pressed counts. He climbs by himself. While he is dying, after a while a key brings the next man.
+; last one pressed counts. Without them, he runs where the joystick points. He climbs
+; by himself. While he is dying, after a while a key or a button brings the next man.
 readKeys:
         .a16
         .i16
@@ -426,6 +432,13 @@ keyIsDown:
         rep #$20
         .a16
         stz manMoving
+        jsr checkButton
+        beq noButton
+        lda key
+        bne noButton
+        lda #KEY_BUTTON
+        sta key
+noButton:
         lda key
         beq noKeyPressed
         cmp #KEY_ESC
@@ -446,7 +459,16 @@ noKeyPressed:
         bra keyMoves
 notLeft:
         cmp #KEY_RIGHT
-        bne readKeysDone
+        beq goRight
+        lda stickFound          ; no arrow key: the joystick
+        beq readKeysDone
+        lda stickTaps
+        cmp #$0001
+        beq readKeysDone        ; in the middle
+        bcs goRight
+        lda #$0002
+        bra keyMoves
+goRight:
         lda #$0000
 keyMoves:
         sta manDir
@@ -468,8 +490,12 @@ nextMan:
         stz dyingTime
         lda menLeft
         bne continueGame
+        stz won
         lda #tuneGameOver
         jsr startTune
+
+; The end of the game, won or not: a new high score? Then the end screen.
+endGame:
         lda scoreTens
         cmp highTens
         bmi gameOver
@@ -478,8 +504,11 @@ nextMan:
         cmp highOnes
         bmi gameOver
 newHighScore:
+        lda won
+        bne keepTune            ; winning has its own tune
         lda #tuneHighScore
         jsr startTune
+keepTune:
         lda scoreOnes
         sta highOnes
         lda scoreTens
@@ -490,7 +519,7 @@ gameOver:
 continueGame:
         jmp showStep
 
-; Text screen: GAME OVER with the high score and this game's score;
+; Text screen: GAME OVER, or YOU WON, with the high score and this game's score;
 ; waits for a key (Esc quits).
 showGameOver:
         ldx #$0000              ; clear the text screen first
@@ -545,7 +574,13 @@ gameOverLine:
         sta TEXT_ROW10,x
         lda gameOverLine5,x
         sta TEXT_ROW14,x
+        lda won
+        bne wonLine
         lda gameOverLine6,x
+        bra endLine
+wonLine:
+        lda youWonLine,x
+endLine:
         sta TEXT_ROW15,x
         lda gameOverLine7,x
         sta TEXT_ROW16,x
@@ -574,9 +609,26 @@ gameOverLine:
         adc #$00B0
         adc scoreOnes
         sta TEXT_ROW9+25
+
+; He may still be running with an arrow key down, and it repeats: wait until it is
+; let go, or the screen would be gone at once.
+gameOverHeld:
+        jsr waitVBL
+        jsr updateSound
+        jsr checkButton
+        bne gameOverButton
+        sep #$20
+        .a8
+        lda KBDSTRB             ; bit 7: a key is down. Clears KBD's bit 7 too
+        rep #$20
+        .a16
+        and #$0080
+        bne gameOverHeld
 gameOverKey:
         jsr waitVBL
         jsr updateSound
+        jsr checkButton
+        bne gameOverButton
         lda KBD
         and #$0080
         beq gameOverKey
@@ -590,6 +642,7 @@ notGameOverSound:
         cmp #KEY_ESC
         beq gameOverEscape
         sta KBDSTRB
+gameOverButton:
         rts
 gameOverEscape:
         pla                     ; the return address: we don't go back
@@ -755,7 +808,7 @@ stepFrom:
 rungFreqs:
         .word RUNG_FREQ * 3 / 2, RUNG_FREQ * 5 / 4, RUNG_FREQ * 9 / 8, RUNG_FREQ
 
-; Out the top right: the next building is faster. After 8, quit.
+; Out the top right: the next building is faster. After 8, he has won.
 buildingDone:
         pla
         inc buildingIndex
@@ -768,14 +821,11 @@ buildingDone:
         jsr startTune
         jmp nextBuilding
 allBuildingsDone:
+        lda #$0001
+        sta won
         lda #tuneWin
         jsr startTune
-winLoop:
-        jsr waitVBL
-        jsr updateSound
-        lda tuneNext
-        bne winLoop
-        jmp quit
+        jmp endGame
 
 ; Put each elevator on a floor picked at random, parked, going up or down.
 placeElevators:
@@ -1197,11 +1247,17 @@ gameOverLine5:
         TEXTLINE "               _________                "
 gameOverLine6:
         TEXTLINE "              [Game Over]               "
+youWonLine:
+        TEXTLINE "              [You Won!!]               "
 gameOverLine7:
         TEXTLINE "               ~~~~~~~~~                "
 
 ; Game variables
 elevatorIndex:
+        .word $0000
+
+; Not 0: the game ended by finishing the last building
+won:
         .word $0000
 
 ; Counts refreshes, for the elevators' two frames
@@ -1445,9 +1501,19 @@ manDone:
 statusDone:
         rts
 
+; Read the joystick and draw the elevators. Its position is how long its timer runs,
+; and drawing an elevator takes about the same time on any IIGS, as most of it is
+; writing to the slow video memory. So there is no waiting: startStick starts the
+; timer, and it is looked at after STICK_TAP_1 and STICK_TAP_2 elevators. stickTaps
+; = how many times it was still running: 0 left, 1 middle, 2 right.
+STICK_TAP_1 = 1
+STICK_TAP_2 = 3
+drawElevators:
+        jsr startStick
+
 ; Draw the elevators from elevatorIndex up to elevatorEnd where they are now,
 ; and the lines of shaft they have left.
-drawElevators:
+drawElevator:
         ldy elevatorIndex
         lda elevators,y
         xba
@@ -1535,10 +1601,71 @@ elevatorDone:
         clc
         adc #ELEVATOR_SIZE
         sta elevatorIndex
+        inc stickDrawn
+        lda stickDrawn
+        cmp #STICK_TAP_1
+        beq tapStick
+        cmp #STICK_TAP_2
+        bne stickTapped
+tapStick:
+        sep #$20
+        .a8
+        lda STICKX
+        bpl stickRanOut
+        inc stickTaps
+stickRanOut:
+        rep #$20
+        .a16
+stickTapped:
+        lda elevatorIndex
         cmp elevatorEnd
         beq elevatorsDrawn
-        jmp drawElevators
+        jmp drawElevator
 elevatorsDrawn:
+        rts
+
+; Start the joystick's timer. Without a joystick it never runs out: so if it is still
+; running since the last time, there is none. (stickTimed: there was a last time.)
+startStick:
+        stz stickDrawn
+        stz stickTaps
+        stz stickFound
+        sep #$20
+        .a8
+        lda STICKX
+        bmi noStick
+        lda stickTimed
+        sta stickFound
+noStick:
+        lda PTRIG
+        lda #$01
+        sta stickTimed
+        rep #$20
+        .a16
+        rts
+
+; Z clear if a button of the joystick has just been pressed. To be called once a
+; refresh. Without a joystick there are no buttons (Command and Option are the same
+; switches).
+checkButton:
+        ldx buttonDown
+        stz buttonDown
+        sep #$20
+        .a8
+        lda BUTTON0
+        ora BUTTON1
+        bpl buttonIsUp
+        inc buttonDown
+buttonIsUp:
+        rep #$20
+        .a16
+        lda #$0000
+        cpx #$0000
+        bne buttonChecked       ; it was down already
+        lda buttonDown
+        and stickFound
+buttonChecked:
+        cmp #$0000
         rts
 
 ; A = the offset of line A on the screen: * 160. Keeps X and Y.
@@ -1761,6 +1888,21 @@ drawLine:
 titleChime:
         .res 2
 titlePause:
+        .res 2
+
+; The joystick: not 0 if there is one, its timer has been started before, elevators
+; drawn since it was, and 0 left, 1 middle, 2 right
+stickFound:
+        .res 2
+stickTimed:
+        .res 2
+stickDrawn:
+        .res 2
+stickTaps:
+        .res 2
+
+; Not 0: one of its buttons was down at the last refresh
+buttonDown:
         .res 2
 
 ; Where drawElevators stops

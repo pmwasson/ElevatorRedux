@@ -14,6 +14,7 @@ KEY_LEFT    = $08
 KEY_RIGHT   = $15
 KEY_ESC     = $1B
 KEY_S       = $53
+KEY_BUTTON  = $20       ; a joystick button is like the space bar
 RDVBLBAR    = $E1C019   ; bit 7: in the vertical blank
 RDALTCHAR   = $E1C01E   ; bit 7: the alternate character set is on
 RD80VID     = $E1C01F   ; bit 7: 80-column text is on
@@ -24,6 +25,13 @@ HORIZCNT    = $E1C02F   ; and across it
 CLOCKCTL    = $E1C034   ; low nibble: the border color
 SHADOW      = $E1C035   ; what not to shadow, a bit each
 SHADOW_NONE = $1E       ; no hi-res or Super Hi-Res page (text still is)
+
+; The joystick: reading PTRIG starts its timers. STICKX's bit 7 is set until the
+; horizontal one runs out: at once at the left, after about 2.8 ms at the right
+BUTTON0     = $E1C061   ; bit 7: pressed (also Command)
+BUTTON1     = $E1C062   ; (also Option)
+STICKX      = $E1C064
+PTRIG       = $E1C070
 
 ; The Ensoniq sound chip (DOC): SOUNDCTL picks its registers or its 64K of RAM
 SOUNDCTL    = $E1C03C   ; bit 7: busy, 6: RAM, 5: auto-increment, 0-3: volume
