@@ -22,8 +22,7 @@ The program is a ProDOS 8 system file, at $2000, with the tiles in it.
 
 The disk, disk/elevators.po, is disk/template_800k.po (boot blocks and ProDOS
 8) with the game added. ProDOS starts the first *.SYSTEM file it finds, the
-game: ELEVATOR.SYSTEM. ABOUT.ELEVATORS is src/about.txt, with ProDOS's CR line
-ends.
+game: ELEVATOR.SYSTEM.
 
 Crossrunner is looked for on PATH, then in %CROSSRUNNER%, then in
 %USERPROFILE%\\OneDrive\\Documents\\Emulators\\Crossrunner.
@@ -163,20 +162,6 @@ def link(objects):
     return out
 
 
-def make_about():
-    """src/about.txt as a ProDOS text file: CR line ends."""
-    src = os.path.join(SRC, "about.txt")
-    out = os.path.join(BUILD, "about.txt")
-
-    def action():
-        with open(src, encoding="ascii") as f:
-            text = f.read()
-        with open(out, "wb") as f:
-            f.write(text.replace("\n", "\r").encode("ascii"))
-    step("about", [src], [out], action)
-    return out
-
-
 def make_disk(files):
     """files: ProDOS name -> (path, type, aux)"""
     template = os.path.join(DISK, "template_800k.po")
@@ -266,10 +251,8 @@ def main():
         make_tiles()            # first: the program includes them
         objects = [assemble(m) for m in MODULES]
         program = link(objects)
-        about = make_about()
         image = make_disk({
             SYSTEM_FILE: (program, "SYS", "0x2000"),
-            "ABOUT.ELEVATORS": (about, "TXT", "0x0000"),
         })
         emulator = None
         if not args.no_run:

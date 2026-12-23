@@ -11,11 +11,10 @@ Built on Windows. The README has the game and the layout.
 - `../Elevators/Elavators` is the untouched disassembly: it builds the 1991
   files byte for byte, and has them in `original/` along with the
   disassembler (`scripts/disasm.py`). Leave it alone; changes go here.
-- This copy differs from it in: "elevator" spelled right everywhere (the
-  volume is /ELEVATORS), and the 1991 shareware
-  price and the user's postal address and e-mail replaced by `*`, on the
-  title screen and in `src/about.txt`. Don't put those back, and don't copy
-  the 1991 files or Elavators' git history in here: they have the address.
+- "Elevator" is spelled right here (the volume is /ELEVATORS). The 1991 title
+  screen and about.txt, with the shareware price and the user's postal address
+  and e-mail, are gone: don't put those back, and don't copy the 1991 files or
+  Elavators' git history in here, as they have the address.
 
 ## Building
 
@@ -36,9 +35,17 @@ Built on Windows. The README has the game and the layout.
 
 ## How the game works
 
-- Title: the text screen (bank $E0's text page, 40 columns, MouseText);
-  `TEXTLINE` in `iigs.inc` writes those lines. Any key starts; `L` turns on
-  the cheat (no deaths), Esc quits. Waiting for the key stirs the random seed.
+- Title: the letters of ELEVATORS on 9 shafts, bouncing. They start in line in
+  the middle, each at a speed (1, 2 or 4 half lines a refresh) and in a direction
+  picked at random by `pickSpeeds`, once: the user doesn't want them to change
+  after that. The speeds are multiples of the slowest, so they are all in line
+  again every 320 refreshes. They are elevators too: entries after the game's 6
+  in `elevators` (`LETTERS`), drawn by `drawElevators`. Any key starts; `L`
+  turns on the cheat (no deaths), Esc quits.
+- The random seed: `stirSeed` (the clock and the beam's place) at the start, and
+  the title stirs it while it waits for the key.
+- Game over is the only text screen (bank $E0's text page, 40 columns,
+  MouseText; `TEXTLINE` in `iigs.inc` writes the lines).
 - Play: Super Hi-Res 320 mode, drawn straight to bank $E1 (shadowing off), on
   a screen of 16 x 16 tiles (`drawTile`: column, row).
 - `gameLoop`: a step of the game is `moveElevators` (6 of them, random speeds
@@ -61,7 +68,7 @@ Built on Windows. The README has the game and the layout.
   score kept while the program runs. After building 8 the game quits.
 - Unused code left in: `setSeed`. Unused tiles: 11, 12 were
   meant to decorate the inside of the buildings, 13, 14 (aerial, chimney)
-  their tops; 70 is black.
+  their tops; 70 is black. 71-78 are the title's letters.
 - The man runs in whole bytes (2 pixels a step: `manX` is in bytes, and the
   drawing copies whole bytes); he climbs and the elevators move by lines.
 
@@ -84,7 +91,13 @@ Keep to these (each step of the game still does what the 1991 code did):
 
 ## Ideas for modernizing (not done yet)
 
-Smoother running (he moves 2 pixels a step, and steps aren't evenly spaced
+- Wanted: replace the squashed, bloody man (tile 10), which the user really
+  doesn't like, with a man lying down, knocked out, with stars circling his
+  head, like an old cartoon. The stars need a few frames: `dyingTime` counts
+  the steps since he was hit, so it can pick one. `makeDeadMan` and `drawDead`
+  handle one tile now (color 1 is see-through).
+
+Others: Smoother running (he moves 2 pixels a step, and steps aren't evenly spaced
 below building 8); a way back to the title instead of quitting;
 sound (LittleMoreBrickout drives the Ensoniq directly); save the high score;
 a win screen after building 8.

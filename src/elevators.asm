@@ -28,6 +28,9 @@ main:
         jmp notIIgs
 isIIgs:
         sta KBDSTRB
+        jsr MLI                 ; for stirSeed
+        .byte MLI_TIME
+        .addr $0000
         clc
         xce
         rep #$30
@@ -36,9 +39,13 @@ isIIgs:
         phk
         plb
         jsr makeDeadMan
+        jsr stirSeed
 
-; Keep the video settings to put back when we quit, then set up a 40-column
-; text screen with MouseText.
+; Keep the video settings to put back when we quit, then set up the border and,
+; for the game over screen, 40-column text with MouseText. No shadowing: we
+; draw straight to bank $E1, and it would slow down writes to our own variables,
+; which are where hi-res page 1 is. Super Hi-Res memory has to be linear before
+; it is drawn on; it is shown later.
         sep #$20
         .a8
         lda CLOCKCTL
@@ -61,66 +68,72 @@ isIIgs:
         sta TBCOLOR
         sta CLR80VID
         sta SETALTCHAR
+        lda SHADOW
+        ora #SHADOW_NONE
+        sta SHADOW
+        lda NEWVIDEO
+        ora #$40
+        sta NEWVIDEO
         rep #$20
         .a16
-        ldx #$0000
-showTitle:
-        lda titleText,x
-        sta TEXT_ROW0,x
-        lda titleLine1,x
-        sta TEXT_ROW1,x
-        lda titleLine2,x
-        sta TEXT_ROW2,x
-        lda titleLine3,x
-        sta TEXT_ROW6,x
-        lda titleLine4,x
-        sta TEXT_ROW7,x
-        lda titleLine5,x
-        sta TEXT_ROW8,x
-        lda titleLine6,x
-        sta TEXT_ROW9,x
-        lda titleLine7,x
-        sta TEXT_ROW10,x
-        lda titleLine8,x
-        sta TEXT_ROW13,x
-        lda titleLine9,x
-        sta TEXT_ROW14,x
-        lda titleLine10,x
-        sta TEXT_ROW15,x
-        lda titleLine11,x
-        sta TEXT_ROW16,x
-        lda titleLine12,x
-        sta TEXT_ROW18,x
-        lda titleLine13,x
-        sta TEXT_ROW23,x
-        lda blankLine,x
-        sta TEXT_ROW3,x
-        sta TEXT_ROW4,x
-        sta TEXT_ROW5,x
-        sta TEXT_ROW11,x
-        sta TEXT_ROW12,x
-        sta TEXT_ROW17,x
-        sta TEXT_ROW19,x
-        sta TEXT_ROW20,x
-        sta TEXT_ROW21,x
-        sta TEXT_ROW22,x
-        inx
-        inx
-        cpx #$0028
-        beq waitTitleKey
-        jmp showTitle
 
-; Wait for a key on the title screen, stirring the random seed.
-; L turns on the cheat (the man can't be hit).
+; The title screen: the letters of ELEVATORS on shafts of their own, going up
+; and down. They start in a line in the middle, each at a speed and in a
+; direction picked at random, which they keep. The speeds are 1, 2 and 4 half
+; lines a refresh, and they all turn around LETTER_TRAVEL lines from the middle:
+; so when the slowest has been to one end and back, the others have been 2 or 4
+; times, and they are all in line in the middle again (every 320 refreshes).
+LETTER_COUNT  = 9
+LETTER_MIDDLE = 92              ; the line of their tops
+LETTER_TRAVEL = 80              ; the beam is at the highest just after they are drawn
+LETTER_X      = 12              ; the first shaft (byte), and from one to the next
+LETTER_STEP   = 16
+
+        jsr clearScreen
+        lda #LETTER_X
+titleShaft:
+        pha
+        tax
+        ldy #200
+        jsr drawShaft
+        pla
+        clc
+        adc #LETTER_STEP
+        cmp #LETTER_X + LETTER_COUNT * LETTER_STEP
+        bne titleShaft
+        ldx #LETTER_COUNT * 2 - 2
+        lda #LETTER_MIDDLE * 2
+titleLetter:
+        sta letterPos,x
+        dex
+        dex
+        bpl titleLetter
+        jsr pickSpeeds
+        stz animFrame           ; letters have only one
+        jsr drawLetters
+        jsr waitVBL
+        sep #$20
+        .a8
+        lda NEWVIDEO
+        ora #$C0
+        sta NEWVIDEO
+        rep #$20
+        .a16
+
+; Until a key is pressed, move the letters, and stir the random seed. L turns on
+; the cheat (the man can't be hit), Esc quits.
 waitTitleKey:
         inc seedLow
         dec seedHigh
+        jsr moveLetters
+        jsr waitVBL
+        jsr drawLetters
         lda KBD
         and #$0080
         beq waitTitleKey
-        sta KBDSTRB
         lda KBD
         and #$007F
+        sta KBDSTRB
         cmp #KEY_ESC
         bne notEscape
         jmp quit
@@ -128,19 +141,12 @@ notEscape:
         cmp #$004C
         bne startGame
         inc cheat
-
-; No shadowing: we draw straight to bank $E1, and it would slow down writes to
-; our own variables, which are where hi-res page 1 is.
 startGame:
-        sep #$20
-        .a8
-        lda SHADOW
-        ora #SHADOW_NONE
-        sta SHADOW
-        rep #$20
-        .a16
+        lda #$0001
+        sta animFrame
 
-; A new game: Super Hi-Res on, building 1, three men.
+; A new game: Super Hi-Res on (it is off after a game over), building 1,
+; three men.
 newGame:
         sep #$20
         .a8
@@ -198,6 +204,70 @@ showStep:
 noStep:
         jsr waitVBL
         bra gameLoop
+
+; Pick a speed and a direction for each of the title's letters.
+pickSpeeds:
+        stz letterIndex
+pickSpeed:
+        ldx #$0003
+        jsr random
+        cmp #$0006              ; there are 6: try again
+        bcs pickSpeed
+        asl a
+        tay
+        lda letterSpeeds,y
+        ldx letterIndex
+        sta letterSpeed,x
+        inx
+        inx
+        stx letterIndex
+        cpx #LETTER_COUNT * 2
+        bne pickSpeed
+        rts
+
+; Move the title's letters.
+moveLetters:
+        ldx #$0000
+        ldy #LETTERS
+moveLetter:
+        lda letterPos,x
+        clc
+        adc letterSpeed,x
+        sta letterPos,x
+        cmp #(LETTER_MIDDLE - LETTER_TRAVEL) * 2
+        beq turnLetter          ; every speed stops exactly at the ends
+        cmp #(LETTER_MIDDLE + LETTER_TRAVEL) * 2
+        bne letterMoved
+turnLetter:
+        lda #$0000
+        sec
+        sbc letterSpeed,x
+        sta letterSpeed,x
+        lda letterPos,x
+letterMoved:
+        lsr a
+        sta elevators,y
+        tya
+        clc
+        adc #ELEVATOR_SIZE
+        tay
+        inx
+        inx
+        cpx #LETTER_COUNT * 2
+        bne moveLetter
+        rts
+
+; The speeds, in half lines a refresh; negative is up
+letterSpeeds:
+        .word 1, 2, 4, .loword(-1), .loword(-2), .loword(-4)
+
+; Draw the title's letters: they are elevators too, after the game's.
+drawLetters:
+        lda #LETTERS
+        sta elevatorIndex
+        lda #LETTERS + LETTER_COUNT * ELEVATOR_SIZE
+        sta elevatorEnd
+        jmp drawElevators
 
 ; Put the video settings back as they were and quit to ProDOS.
 quit:
@@ -338,6 +408,37 @@ continueGame:
 ; Text screen: GAME OVER with the high score and this game's score;
 ; waits for a key (Esc quits).
 showGameOver:
+        ldx #$0000              ; clear the text screen first
+clearText:
+        lda blankLine,x
+        sta TEXT_ROW0,x
+        sta TEXT_ROW1,x
+        sta TEXT_ROW2,x
+        sta TEXT_ROW3,x
+        sta TEXT_ROW4,x
+        sta TEXT_ROW5,x
+        sta TEXT_ROW6,x
+        sta TEXT_ROW7,x
+        sta TEXT_ROW8,x
+        sta TEXT_ROW9,x
+        sta TEXT_ROW10,x
+        sta TEXT_ROW11,x
+        sta TEXT_ROW12,x
+        sta TEXT_ROW13,x
+        sta TEXT_ROW14,x
+        sta TEXT_ROW15,x
+        sta TEXT_ROW16,x
+        sta TEXT_ROW17,x
+        sta TEXT_ROW18,x
+        sta TEXT_ROW19,x
+        sta TEXT_ROW20,x
+        sta TEXT_ROW21,x
+        sta TEXT_ROW22,x
+        sta TEXT_ROW23,x
+        inx
+        inx
+        cpx #$0028
+        bne clearText
         sep #$20
         .a8
         lda NEWVIDEO
@@ -363,9 +464,6 @@ gameOverLine:
         sta TEXT_ROW15,x
         lda gameOverLine7,x
         sta TEXT_ROW16,x
-        lda blankLine,x
-        sta TEXT_ROW13,x
-        sta TEXT_ROW18,x
         inx
         inx
         cpx #$0028
@@ -769,37 +867,8 @@ old80Columns:                   ; bit 7: on
 oldAltChar:                     ; bit 7: on
         .byte $00
 
-; The title screen, 40 x 24 text, in the alternate character set (so
-; $40-$5F are MouseText: Z and _ are the box's sides, L the bottom, S a
-; check mark, \ the bar). Each line is 40 bytes; showTitle copies them to the screen.
-titleText:
-        TEXTLINE " ______________________________________ "
-titleLine1:
-        TEXTLINE "[Elevators: by Paul Wasson, 1/91 ver1.0]"
-titleLine2:
-        TEXTLINE " ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ "
-titleLine3:
-        TEXTLINE " Elevators is a ShareWare game.  Give   "
-titleLine4:
-        TEXTLINE " copies to everyone you know.  If you   "
-titleLine5:
-        TEXTLINE " like it, send *** to Paul Wasson,      "
-titleLine6:
-        TEXTLINE "            **** ********** *****       "
-titleLine7:
-        TEXTLINE "              ********, **  *****       "
-titleLine8:
-        TEXTLINE " Use the right and left arrow keys to   "
-titleLine9:
-        TEXTLINE " move your man.  You get three men to   "
-titleLine10:
-        TEXTLINE " try and ascend 8 buildings.  To exit   "
-titleLine11:
-        TEXTLINE " the program, press Esc.                "
-titleLine12:
-        TEXTLINE "           === Good Luck ===            "
-titleLine13:
-        TEXTLINE "[########Press any key to begin########]"
+; The game over screen: lines of 40-column text, in the alternate character
+; set (so $40-$5F are MouseText: see TEXTLINE).
 blankLine:
         TEXTLINE "                                        "
 
@@ -876,6 +945,21 @@ elevator4Tile:
         .word $0020,$0068,$0000
 elevator5Tile:
         .word $0010,$0020
+
+; After them, the title screen's letters: the same, with no speed there
+LETTERS = * - elevators
+.macro LETTER number, tile
+        .word LETTER_MIDDLE, LETTER_X + number * LETTER_STEP, $0000, tile, LETTER_MIDDLE
+.endmacro
+        LETTER 0, 72            ; E
+        LETTER 1, 73            ; L
+        LETTER 2, 72            ; E
+        LETTER 3, 78            ; V
+        LETTER 4, 71            ; A
+        LETTER 5, 77            ; T
+        LETTER 6, 74            ; O
+        LETTER 7, 75            ; R
+        LETTER 8, 76            ; S
 
 ; The man: X in bytes (2 pixels), Y the line of his top
 manX:
@@ -963,13 +1047,47 @@ waitBlankStart:
 ; back last, on top of the elevators.
 drawScene:
         lda manDrawn
-        beq drawElevators
+        beq drawGameElevators
         ldx manAddr
         lda #spriteBack
         jsr drawBlock
-drawElevators:
+drawGameElevators:
         stz elevatorIndex
-drawElevator:
+        lda #ELEVATOR_SIZE * 6
+        sta elevatorEnd
+        jsr drawElevators
+
+        lda manY
+        jsr lineOffset
+        clc
+        adc manX
+        sta manAddr
+        tax
+        jsr saveBack
+        lda #$0001
+        sta manDrawn
+        ldx manAddr
+        lda dyingTime
+        bne drawDeadMan
+        lda animFrame
+        clc
+        adc manDir
+        jsr tileAddress
+        jsr drawMasked
+        bra manDone
+drawDeadMan:
+        jsr drawDead
+manDone:
+        lda statusChanged
+        beq statusDone
+        stz statusChanged
+        jsr drawStatus
+statusDone:
+        rts
+
+; Draw the elevators from elevatorIndex up to elevatorEnd where they are now,
+; and the lines of shaft they have left.
+drawElevators:
         ldy elevatorIndex
         lda elevators,y
         sec
@@ -1010,35 +1128,8 @@ shaftDone:
         clc
         adc #ELEVATOR_SIZE
         sta elevatorIndex
-        cmp #ELEVATOR_SIZE * 6
-        bne drawElevator
-
-        lda manY
-        jsr lineOffset
-        clc
-        adc manX
-        sta manAddr
-        tax
-        jsr saveBack
-        lda #$0001
-        sta manDrawn
-        ldx manAddr
-        lda dyingTime
-        bne drawDeadMan
-        lda animFrame
-        clc
-        adc manDir
-        jsr tileAddress
-        jsr drawMasked
-        bra manDone
-drawDeadMan:
-        jsr drawDead
-manDone:
-        lda statusChanged
-        beq statusDone
-        stz statusChanged
-        jsr drawStatus
-statusDone:
+        cmp elevatorEnd
+        bne drawElevators
         rts
 
 ; A = the offset of line A on the screen: * 160. Keeps X and Y.
@@ -1064,7 +1155,7 @@ tileAddress:
         adc #tiles
         rts
 
-; Draw tile A (0 to 70, 16 x 16 pixels) at column X, row Y (16 pixels each).
+; Draw tile A (0 to 78, 16 x 16 pixels) at column X, row Y (16 pixels each).
 drawTile:
         pha
         txa
@@ -1217,6 +1308,18 @@ shaftLines:
 
 .segment "BSS"        ; not in the file, and not cleared
 
+; Where drawElevators stops
+elevatorEnd:
+        .res 2
+
+; The title's letters: where they are and their speeds, in half lines
+letterPos:
+        .res LETTER_COUNT * 2
+letterSpeed:
+        .res LETTER_COUNT * 2
+letterIndex:
+        .res 2
+
 ; What is under the man: 16 lines of 8 bytes
 spriteBack:
         .res 128
@@ -1300,6 +1403,33 @@ randomStep:
         asl a
         rol seedLow
         rol seedHigh
+        rts
+
+; Start the random numbers somewhere new each time the program runs: from the
+; clock (ProDOS has the time, to the minute) and where the beam is.
+stirSeed:
+        lda PRODOS_TIME
+        eor seedLow
+        sta seedLow
+        sep #$20
+        .a8
+        lda VERTCNT
+        eor seedHigh
+        sta seedHigh
+        lda HORIZCNT
+        eor seedHigh+1
+        sta seedHigh+1
+        rep #$20
+        .a16
+        lda seedHigh            ; all 0 would stay 0
+        ora #$0001
+        sta seedHigh
+        ldy #$0040              ; mix it well: 1024 steps
+stirMore:
+        ldx #$0010
+        jsr random
+        dey
+        bne stirMore
         rts
 
 ; Unused: seed the random numbers with X and Y.

@@ -18,6 +18,8 @@ RDALTCHAR   = $E1C01E   ; bit 7: the alternate character set is on
 RD80VID     = $E1C01F   ; bit 7: 80-column text is on
 TBCOLOR     = $E1C022   ; text color (high nibble) and background (low)
 NEWVIDEO    = $E1C029   ; bit 7: Super Hi-Res on, bit 6: linear
+VERTCNT     = $E1C02E   ; where the beam is: the line,
+HORIZCNT    = $E1C02F   ; and across it
 CLOCKCTL    = $E1C034   ; low nibble: the border color
 SHADOW      = $E1C035   ; what not to shadow, a bit each
 SHADOW_NONE = $1E       ; no hi-res or Super Hi-Res page (text still is)
@@ -44,6 +46,8 @@ COUT        = $FDED     ; print A (bit 7 set)
 
 MLI         = $BF00     ; jsr MLI / .byte call / .addr parameters
 MLI_QUIT    = $65
+MLI_TIME    = $82       ; GET_TIME: no parameters
+PRODOS_TIME = $BF92     ; the time then: minute, hour
 
 ; ---------------------------------------------------------------------------
 ; TEXTLINE "...": a 40-column line of the text screen, in the alternate

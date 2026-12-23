@@ -13,7 +13,7 @@ floor of a building, avoiding the elevators that go up and down. Once he
 starts running he can't stop until he comes to a wall; to wait for an
 elevator, turn him right and left quickly. At the end of a floor he climbs
 the ladder to the next. There are 8 buildings, each one faster, and three
-men. Press Esc to quit.
+men. Any key starts the game from the title screen; Esc quits at any time.
 
 ## Running it
 
@@ -33,9 +33,8 @@ Crossrunner.
 ## Layout
 
 - `src`: `elevators.asm` (the game), `iigs.inc` (hardware, ROM and
-  ProDOS 8), `link.cfg`, `build.bat`, and `about.txt` (ABOUT.ELEVATORS on
-  the disk)
-- `images\tiles.png`: the 71 tiles, 16 x 16, indexed color, to edit in
+  ProDOS 8), `link.cfg` and `build.bat`
+- `images\tiles.png`: the 79 tiles, 16 x 16, indexed color, to edit in
   Aseprite (the tile numbers are in `scripts\tilesgen.py`)
 - `scripts`: the build and `tilesgen.py`
 - `disk`: the boot disk template and the built disk
