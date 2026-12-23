@@ -13,6 +13,7 @@ KBDSTRB     = $E1C010   ; clears the key's bit 7
 KEY_LEFT    = $08
 KEY_RIGHT   = $15
 KEY_ESC     = $1B
+RDVBLBAR    = $E1C019   ; bit 7: in the vertical blank
 RDALTCHAR   = $E1C01E   ; bit 7: the alternate character set is on
 RD80VID     = $E1C01F   ; bit 7: 80-column text is on
 TBCOLOR     = $E1C022   ; text color (high nibble) and background (low)
@@ -29,6 +30,7 @@ TEXTPAGE    = $E00400
 .endrepeat
 
 ; Super Hi-Res, in bank $E1
+SHR_BANK    = $E10000
 SHR_PIXELS  = $2000     ; 200 lines of 160 bytes
 SHR_SCB     = $9D00     ; a byte for each line: mode and palette
 SHR_PALETTE = $9E00     ; 16 palettes of 16 colors, $0RGB

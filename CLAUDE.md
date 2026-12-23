@@ -39,26 +39,34 @@ Built on Windows. The README has the game and the layout.
 - Title: the text screen (bank $E0's text page, 40 columns, MouseText);
   `TEXTLINE` in `iigs.inc` writes those lines. Any key starts; `L` turns on
   the cheat (no deaths), Esc quits. Waiting for the key stirs the random seed.
-- Play: Super Hi-Res 320 mode, drawn straight to bank $E1 (shadowing off).
-  A screen of 16 x 16 tiles (`drawTile`: column, row, plus `offsetX` bytes
-  and `offsetY` lines for things that move between cells). The man is ANDed
-  on (`drawSprite`, which saves what was under him for `eraseSprite`).
-- Each frame (`gameLoop`): `moveElevators` (6 of them, random speeds 0-3
-  lines a frame, rerolled at the top and bottom; a hit is a box test),
-  `readKeys` (Esc quits), `moveMan`, then a delay loop of
-  `delay` counts. `delay` starts at $2328 and drops $400 a building: the
-  speed depends on the CPU speed, there is no VBL sync.
+- Play: Super Hi-Res 320 mode, drawn straight to bank $E1 (shadowing off), on
+  a screen of 16 x 16 tiles (`drawTile`: column, row).
+- `gameLoop`: a step of the game is `moveElevators` (6 of them, random speeds
+  0-3 lines a step, rerolled at the top and bottom; a hit is a box test),
+  `readKeys` (Esc quits) and `moveMan`. They only change variables; then
+  `waitVBL` and `drawScene`.
+- Speed: `stepSpeeds` has the part of a step to do each refresh, for each
+  building: 0.56 to 1, measured from the 1991 delay loop on an emulated 2.8 MHz
+  IIGS. So below building 8 some refreshes have no step. At 50 Hz the game
+  is a sixth slower.
+- `drawScene` takes the man off (`spriteBack`), draws the elevators with the
+  lines of shaft they leave (`elevatorDrawn`: where each was), then the man on
+  top (`saveBack`, `drawMasked`: ANDed on). It has to finish before the beam
+  gets to line 32, 94 lines after line 200: it takes 76. The status is
+  drawn after that, only when it changes.
+- The drawing loops are unrolled, with the direct page on the tile and the data
+  bank at $E1: no variables in there without `f:`.
 - Score: floors climbed, two digits (`scoreTens`:`scoreOnes`), plus a high
   score kept while the program runs. After building 8 the game quits.
 - Unused code left in: `setSeed`. Unused tiles: 11, 12 were
   meant to decorate the inside of the buildings, 13, 14 (aerial, chimney)
   their tops; 70 is black.
-- The man runs in whole bytes (2 pixels a frame: `manX` is in bytes, and
-  drawSprite copies whole bytes); he climbs and the elevators move by lines.
+- The man runs in whole bytes (2 pixels a step: `manX` is in bytes, and the
+  drawing copies whole bytes); he climbs and the elevators move by lines.
 
 ## Fixed since 1991
 
-Keep to these; screens are the same as the 1991 code's, frame for frame:
+Keep to these (each step of the game still does what the 1991 code did):
 
 - Native mode from the start until `quitProDOS`; `sep` / `rep` for 8-bit work,
   not `xce`. ROM and ProDOS (MLI) calls need emulation mode.
@@ -70,16 +78,18 @@ Keep to these; screens are the same as the 1991 code's, frame for frame:
 - Code that leaves `readKeys`, `moveMan` or `showGameOver` for good (`jmp
   nextMan`, `buildingDone`, Esc) does a `pla` first, to drop the return address.
 - `clc` before the `adc`s that relied on carry being clear.
+- Synced to the vertical blank, no flicker, and the man no longer cuts into the
+  elevators.
 
-## Known problems in the 1991 code (not fixed yet)
+## Known problems
 
-- Elevators are drawn over the man, then his eraseSprite puts back an old
-  background, which can cut into an elevator.
+- The squashed man (tile 10) is drawn as a solid box: its gray hides the shaft
+  and part of an elevator behind him. He is red, so he can't be ANDed on.
 
 ## Ideas for modernizing (not done yet)
 
-Sync to the VBL instead of the delay loop; draw without flicker (the
-elevators erase and redraw); a way back to the title instead of quitting;
+Smoother running (he moves 2 pixels a step, and steps aren't evenly spaced
+below building 8); a way back to the title instead of quitting;
 sound (LittleMoreBrickout drives the Ensoniq directly); save the high score;
 a win screen after building 8.
 

@@ -15,11 +15,6 @@
         .p816
         .include "iigs.inc"
 
-; The direct page: $80 up is free under ProDOS 8
-src     = $80           ; a tile (long pointer)
-dst     = $84           ; the screen (long pointer)
-back    = $88           ; spriteBack (long pointer)
-
 .segment "CODE"
 
 ; The program starts here, from ProDOS: emulation mode. Check that this is a
@@ -154,8 +149,6 @@ newGame:
         rep #$20
         .a16
         stz buildingIndex
-        lda #$2328
-        sta delay
         lda #$0001
         sta building
         sta scoreOnes
@@ -166,8 +159,6 @@ newGame:
 ; Draw the building, its status and the man at the bottom left.
 nextBuilding:
         jsr clearScreen
-        stz offsetX
-        stz offsetY
         jsr drawBuilding
         lda #$0002
         sta manDir
@@ -175,27 +166,36 @@ nextBuilding:
         lda #$0008
         sta manX
         sta lastX
-        sta offsetX
         lda #$00A0
         sta manY
-        sta offsetY
-        ldx #$0000
-        ldy #$0000
-        lda #$0003
-        jsr drawSprite
         stz hit
         stz dyingTime
+        stz manDrawn            ; nothing under him to put back
+        stz statusChanged
+        jsr drawScene
 
-; Each frame: elevators, keyboard (Esc quits), the man, then a delay loop
-; that sets the speed.
+; Each step of the game: elevators, keyboard (Esc quits) and the man, then
+; draw it all during the vertical blank, so that no half-drawn frame shows.
+; stepSpeeds has how often: the part of a step to do each time the screen is
+; refreshed. The steps are worked out just before they are drawn.
 gameLoop:
+        lda buildingIndex
+        asl a
+        tax
+        lda stepTime
+        clc
+        adc stepSpeeds,x
+        sta stepTime
+        bcc noStep
         jsr moveElevators
         jsr readKeys
         jsr moveMan
-        ldx delay
-delayLoop:
-        dex
-        bne delayLoop
+showStep:
+        jsr waitVBL
+        jsr drawScene
+        bra gameLoop
+noStep:
+        jsr waitVBL
         bra gameLoop
 
 ; Put the video settings back as they were and quit to ProDOS.
@@ -305,19 +305,9 @@ notLeft:
 notRight:
         rts
 
-; The dead man is gone: erase him, put the next one where the last
+; The dead man is gone: put the next one where the last
 ; one was standing, and end the game if there are none left.
 nextMan:
-        lda manX
-        sta offsetX
-        lda manY
-        sta offsetY
-        ldx #$0000
-        ldy #$0000
-        lda #$000F
-        jsr drawTile
-        stz offsetX
-        stz offsetY
         lda lastX
         sta manX
         lda lastDir
@@ -342,7 +332,7 @@ gameOver:
         jsr showGameOver
         jmp newGame
 continueGame:
-        jmp gameLoop
+        jmp showStep
 
 ; Text screen: GAME OVER with the high score and this game's score;
 ; waits for a key (Esc quits).
@@ -436,24 +426,15 @@ moveMan:
         cmp #$0001
         bne dyingStep
         dec menLeft
-        jsr drawStatus
+        inc statusChanged
 dyingStep:
+        lda dyingTime
         cmp #$00C8
-        bne drawDeadMan
+        beq manGone
+        rts
+manGone:
         pla                     ; moveMan's return address: we don't go back
         jmp nextMan
-drawDeadMan:
-        lda manX
-        sta offsetX
-        lda manY
-        sta offsetY
-        ldx #$0000
-        ldy #$0000
-        lda #$000A
-        jsr drawTile
-        stz offsetX
-        stz offsetY
-        rts
 notDying2:
         lda manDir
         beq runningRight
@@ -471,9 +452,9 @@ notDying2:
         lda manX
         sta lastX
         jsr addFloor
-        jsr drawStatus
+        inc statusChanged
 climbDone:
-        bra drawMan
+        rts
 runningLeft:
         lda manX
         cmp #$000A
@@ -484,19 +465,19 @@ runningLeft:
         cmp #$0080
         beq leftLadder
         cmp #$0040
-        bne drawMan
+        bne moveManDone
 leftLadder:
         lda manDir
         sta lastDir
         lda #$0004
         sta manDir
-        bra drawMan
+        bra moveManDone
 stepLeft:
         lda manX
         sec
         sbc #$0001
         sta manX
-        bra drawMan
+        bra moveManDone
 runningRight:
         lda manX
         cmp #$0076
@@ -509,41 +490,24 @@ runningRight:
         cmp #$00A0
         beq rightLadder
         cmp #$0060
-        bne drawMan
+        bne moveManDone
 rightLadder:
         lda manDir
         sta lastDir
         lda #$0004
         sta manDir
-        bra drawMan
+        bra moveManDone
 stepRight:
         lda manX
         clc
         adc #$0001
         sta manX
-drawMan:
-        jsr eraseSprite
-        lda manX
-        sta offsetX
-        lda manY
-        sta offsetY
-        ldx #$0000
-        ldy #$0000
-        lda animFrame
-        clc
-        adc manDir
-        jsr drawSprite
-        stz offsetX
-        stz offsetY
+moveManDone:
         rts
 
 ; Out the top right: the next building is faster. After 8, quit.
 buildingDone:
         pla
-        lda delay
-        sec
-        sbc #$0400
-        sta delay
         inc buildingIndex
         lda buildingIndex
         cmp #$0008
@@ -583,7 +547,6 @@ atBottom:
 moveElevator:
         ldy elevatorIndex
         lda elevators,y
-        sta oldElevatorY
         clc
         adc elevatorSpeed,y
         sta elevators,y
@@ -591,33 +554,15 @@ moveElevator:
         bmi clampTop
         cmp #$00A0
         bpl clampBottom
-        bra drawElevator
+        bra checkHit
 clampTop:
         lda #$0020
         sta elevators,y
-        bra drawElevator
+        bra checkHit
 clampBottom:
         lda #$00A0
         sta elevators,y
-drawElevator:
-        lda elevatorX,y
-        sta offsetX
-        lda oldElevatorY
-        sta offsetY
-        ldx #$0000
-        ldy #$0000
-        lda #$0007
-        jsr drawTile
-        ldy elevatorIndex
-        lda elevators,y
-        sta offsetY
-        clc
-        lda animFrame
-        adc elevatorTile,y
-        ldx #$0000
-        ldy #$0000
-        jsr drawTile
-        ldy elevatorIndex
+checkHit:
         lda elevators,y
         clc
         adc #$000F
@@ -639,18 +584,15 @@ drawElevator:
         cmp manX
         bmi nextElevator
         inc hit
-        jsr eraseSprite
 nextElevator:
         clc
         lda elevatorIndex
-        adc #$0008
+        adc #ELEVATOR_SIZE
         sta elevatorIndex
-        cmp #$0030
+        cmp #ELEVATOR_SIZE * 6
         beq elevatorsDone
         jmp elevatorLoop
 elevatorsDone:
-        stz offsetX
-        stz offsetY
         rts
 
 ; Draw building number buildingIndex: the walls and floors, the
@@ -885,9 +827,6 @@ elevatorIndex:
 ; 0 or 1: the man's and the elevators' two frames
 animFrame:
         .word $0001
-oldElevatorY:
-        .word $0000
-
 ; 1 to 8, as shown
 building:
         .word $0000
@@ -908,8 +847,9 @@ highTens:
 cheat:
         .word $0000
 
-; 6 elevators of 8 bytes: Y (line of the top), X (byte), the speed
-; (lines a frame, up is negative) and the tile (+animFrame)
+; 6 elevators of 10 bytes: Y (line of the top), X (byte), the speed (lines a
+; step, up is negative), the tile (+animFrame) and the Y it was last drawn at
+ELEVATOR_SIZE = 10
 elevators:
         .word $0020
 elevatorX:
@@ -917,17 +857,24 @@ elevatorX:
 elevatorSpeed:
         .word $0000
 elevatorTile:
-        .word $0010,$0020,$0028,$0000
-elevator1Tile:
-        .word $0016,$0020,$0038,$0000
-elevator2Tile:
-        .word $0012,$0020,$0048,$0000
-elevator3Tile:
-        .word $0014,$0020,$0058,$0000
-elevator4Tile:
-        .word $0016,$0020,$0068,$0000
-elevator5Tile:
         .word $0010
+elevatorDrawn:
+        .word $0020
+        .word $0020,$0028,$0000
+elevator1Tile:
+        .word $0016,$0020
+        .word $0020,$0038,$0000
+elevator2Tile:
+        .word $0012,$0020
+        .word $0020,$0048,$0000
+elevator3Tile:
+        .word $0014,$0020
+        .word $0020,$0058,$0000
+elevator4Tile:
+        .word $0016,$0020
+        .word $0020,$0068,$0000
+elevator5Tile:
+        .word $0010,$0020
 
 ; The man: X in bytes (2 pixels), Y the line of his top
 manX:
@@ -945,8 +892,25 @@ lastDir:
 lastX:
         .word $0000
 
-; The delay loop's count: the speed of the game
-delay:
+; The speed of each building: 65536ths of a step for each refresh of the
+; screen (60 a second), from the 1991 delay loop's timing on a 2.8 MHz IIGS:
+; 471, 440, 409, 377, 346, 315, 284 and 252 screen lines a step, and a
+; refresh is 262. The last was a little faster than one a refresh.
+stepSpeeds:
+        .word 262 * 65536 / 471, 262 * 65536 / 440, 262 * 65536 / 409
+        .word 262 * 65536 / 377, 262 * 65536 / 346, 262 * 65536 / 315
+        .word 262 * 65536 / 284, $FFFF
+
+; The part of a step that has gone by
+stepTime:
+        .word $0000
+
+; Not 0: the score or the men left have to be drawn again
+statusChanged:
+        .word $0000
+
+; Not 0: the man is on the screen, at manAddr, and spriteBack is under him
+manDrawn:
         .word $0000
 key:
         .word $0000
@@ -976,233 +940,231 @@ ladderTiles:
 elevatorTiles:
         .word $0010,$0018,$0020,$0028,$0018,$0010,$0020,$0028
 
-; Draw tile A (0 to 70, 16 x 16 pixels) at column X, row Y (16 pixels
-; each), moved by offsetX bytes and offsetY lines. Copies it over the screen.
-drawTile:
+; Wait for the start of the next vertical blank.
+waitVBL:
         .a16
         .i16
-        and #$00FF
-        stx drawX
-        sty drawY
-        asl a
-        asl a
-        asl a
-        asl a
-        asl a
-        asl a
-        asl a
+        sep #$20
+        .a8
+waitBlankEnd:
+        lda RDVBLBAR
+        bmi waitBlankEnd
+waitBlankStart:
+        lda RDVBLBAR
+        bpl waitBlankStart
+        rep #$20
+        .a16
+        rts
+
+; Draw the elevators and the man where they are now. Called at the start of
+; the vertical blank, and done before the beam gets to the top floor, so the
+; screen is never seen with the man off it. He is taken off first and put
+; back last, on top of the elevators.
+drawScene:
+        lda manDrawn
+        beq drawElevators
+        ldx manAddr
+        lda #spriteBack
+        jsr drawBlock
+drawElevators:
+        stz elevatorIndex
+drawElevator:
+        ldy elevatorIndex
+        lda elevators,y
+        sec
+        sbc elevatorDrawn,y
+        beq shaftDone
+        bmi movedUp
+        sta shaftLines          ; down: the lines above it, from its old top
+        lda elevatorDrawn,y
+        bra fixShaft
+movedUp:
+        eor #$FFFF
+        inc a
+        sta shaftLines          ; up: the lines below it
+        lda elevators,y
         clc
-        adc #tiles
-        sta src
-        lda #^tiles
-        sta src+2
-        lda screenBank
-        sta dst+2
-        lda drawX
-        asl a
-        asl a
-        asl a
+        adc #$0010
+fixShaft:
+        jsr lineOffset
         clc
-        adc offsetX
-        adc screen
-        sta dst
-        lda drawY
-        asl a
-        asl a
-        asl a
-        asl a
+        adc elevatorX,y
+        tax
+        ldy shaftLines
+        jsr drawShaft
+        ldy elevatorIndex
+shaftDone:
+        lda elevators,y
+        sta elevatorDrawn,y
+        jsr lineOffset
         clc
-        adc offsetY
+        adc elevatorX,y
+        tax
+        lda animFrame
+        clc
+        adc elevatorTile,y
+        jsr tileAddress
+        jsr drawBlock
+        lda elevatorIndex
+        clc
+        adc #ELEVATOR_SIZE
+        sta elevatorIndex
+        cmp #ELEVATOR_SIZE * 6
+        bne drawElevator
+
+        lda manY
+        jsr lineOffset
+        clc
+        adc manX
+        sta manAddr
+        tax
+        jsr saveBack
+        lda #$0001
+        sta manDrawn
+        ldx manAddr
+        lda dyingTime
+        bne drawDeadMan
+        lda animFrame
+        clc
+        adc manDir
+        jsr tileAddress
+        jsr drawMasked
+        bra manDone
+drawDeadMan:
+        lda #$000A
+        jsr tileAddress
+        jsr drawBlock
+manDone:
+        lda statusChanged
+        beq statusDone
+        stz statusChanged
+        jsr drawStatus
+statusDone:
+        rts
+
+; A = the offset of line A on the screen: * 160. Keeps X and Y.
+lineOffset:
         asl a
         asl a
         asl a
         asl a
         asl a
         sta drawTemp
-        clc
-        adc dst
-        sta dst
-        lda drawTemp
         asl a
         asl a
         clc
-        adc dst
-        sta dst
-        ldx #$0010
-drawTileLine:
-        ldy #$0000
-        lda [src],y
-        sta [dst],y
-        iny
-        iny
-        lda [src],y
-        sta [dst],y
-        iny
-        iny
-        lda [src],y
-        sta [dst],y
-        iny
-        iny
-        lda [src],y
-        sta [dst],y
-        clc
-        lda #$0008
-        adc src
-        sta src
-        clc
-        lda #$00A0
-        adc dst
-        sta dst
-        dex
-        bne drawTileLine
+        adc drawTemp
         rts
 
-; Draw tile A like drawTile, but ANDed onto the screen, keeping what was
-; there in spriteBack so that eraseSprite can put it back.
-drawSprite:
+; A = the address of tile A: * 128. Keeps X and Y.
+tileAddress:
+        and #$00FF
+        xba
+        lsr a
+        clc
+        adc #tiles
+        rts
+
+; Draw tile A (0 to 70, 16 x 16 pixels) at column X, row Y (16 pixels each).
+drawTile:
         pha
-        lda #.loword(spriteBack)
-        sta back
-        lda #^spriteBack
-        sta back+2
+        txa
+        asl a
+        asl a
+        asl a
+        sta drawX
+        tya
+        asl a
+        asl a
+        asl a
+        asl a
+        jsr lineOffset
+        clc
+        adc drawX
+        tax
         pla
-        and #$00FF
-        stx drawX
-        sty drawY
-        asl a
-        asl a
-        asl a
-        asl a
-        asl a
-        asl a
-        asl a
-        clc
-        adc #tiles
-        sta src
-        lda #^tiles
-        sta src+2
-        lda screenBank
-        sta dst+2
-        lda drawX
-        asl a
-        asl a
-        asl a
-        clc
-        adc offsetX
-        adc screen
-        sta dst
-        lda drawY
-        asl a
-        asl a
-        asl a
-        asl a
-        clc
-        adc offsetY
-        asl a
-        asl a
-        asl a
-        asl a
-        asl a
-        sta drawTemp
-        clc
-        adc dst
-        sta dst
-        lda drawTemp
-        asl a
-        asl a
-        clc
-        adc dst
-        sta dst
-        sta spriteAddr
-        ldx #$0010
-drawSpriteLine:
-        ldy #$0000
-        lda [dst],y
-        sta [back],y
-        and [src],y
-        sta [dst],y
-        iny
-        iny
-        lda [dst],y
-        sta [back],y
-        and [src],y
-        sta [dst],y
-        iny
-        iny
-        lda [dst],y
-        sta [back],y
-        and [src],y
-        sta [dst],y
-        iny
-        iny
-        lda [dst],y
-        sta [back],y
-        and [src],y
-        sta [dst],y
-        clc
-        lda #$0008
-        adc src
-        sta src
-        clc
-        lda #$0008
-        adc back
-        sta back
-        clc
-        lda #$00A0
-        adc dst
-        sta dst
-        dex
-        bne drawSpriteLine
+        jsr tileAddress         ; and on to drawBlock
+
+; The routines that draw: 16 lines of 8 bytes, at offset X on the screen, with
+; the loops unrolled for speed. The direct page is on the picture and the data
+; bank is the screen's, so our variables are out of reach (but for f:).
+.macro SCREENBANK
+        phb
+        pea $E1E1
+        plb
+        plb
+.endmacro
+
+; Copy the 128 bytes at A (a tile, or spriteBack) to the screen.
+drawBlock:
+        phd
+        tcd
+        SCREENBANK
+        .repeat 16, row
+        .repeat 4, col
+        lda z:row * 8 + col * 2
+        sta a:SHR_PIXELS + row * 160 + col * 2,x
+        .endrepeat
+        .endrepeat
+        plb
+        pld
         rts
 
-; Put back what drawSprite drew over.
-eraseSprite:
-        lda #.loword(spriteBack)
-        sta back
-        lda #^spriteBack
-        sta back+2
-        lda spriteAddr
-        sta dst
-        ldx #$0010
-eraseSpriteLine:
-        ldy #$0000
-        lda [back],y
-        sta [dst],y
-        iny
-        iny
-        lda [back],y
-        sta [dst],y
-        iny
-        iny
-        lda [back],y
-        sta [dst],y
-        iny
-        iny
-        lda [back],y
-        sta [dst],y
+; Copy the screen to spriteBack.
+saveBack:
+        SCREENBANK
+        .repeat 16, row
+        .repeat 4, col
+        lda a:SHR_PIXELS + row * 160 + col * 2,x
+        sta f:spriteBack + row * 8 + col * 2
+        .endrepeat
+        .endrepeat
+        plb
+        rts
+
+; AND the tile at A onto what saveBack just saved: black pixels in the tile
+; are drawn, white ones ($F) let the background through.
+drawMasked:
+        phd
+        tcd
+        SCREENBANK
+        .repeat 16, row
+        .repeat 4, col
+        lda f:spriteBack + row * 8 + col * 2
+        and z:row * 8 + col * 2
+        sta a:SHR_PIXELS + row * 160 + col * 2,x
+        .endrepeat
+        .endrepeat
+        plb
+        pld
+        rts
+
+; Draw Y lines of an elevator shaft: the lines of its tile are all the same.
+drawShaft:
+        phd
+        lda #tiles + 7 * 128
+        tcd
+        SCREENBANK
+drawShaftLine:
+        .repeat 4, col
+        lda z:col * 2
+        sta a:SHR_PIXELS + col * 2,x
+        .endrepeat
+        txa
         clc
-        lda #$0008
-        adc back
-        sta back
-        clc
-        lda #$00A0
-        adc dst
-        sta dst
-        dex
-        bne eraseSpriteLine
+        adc #160
+        tax
+        dey
+        bne drawShaftLine
+        plb
+        pld
         rts
 drawTemp:
         .word $0000
 drawX:
         .word $0000
-drawY:
+shaftLines:
         .word $0000
-
-; The Super Hi-Res screen: $E1/2000
-screen:
-        .word $2000
-screenBank:
-        .word $00E1
 
 .segment "BSS"        ; not in the file, and not cleared
 
@@ -1210,45 +1172,37 @@ screenBank:
 spriteBack:
         .res 128
 
-; And where it was
-spriteAddr:
+; And where it was: an offset on the screen
+manAddr:
         .res 2
 .segment "CODE"
 
 ; Fill the screen with color 1, SCBs 0 (320 mode, palette 0), and set
 ; palette 0.
 clearScreen:
-        .a16
-        .i16
-        lda screen
-        sta dst
-        lda screenBank
-        sta dst+2
         lda #$1111
-        ldy #$0000
+        ldx #$0000
 fillPixels:
-        sta [dst],y
-        iny
-        iny
-        cpy #$7D00
+        sta SHR_BANK + SHR_PIXELS,x
+        inx
+        inx
+        cpx #200 * 160
         bne fillPixels
         lda #$0000
+        ldx #$0000
 fillSCBs:
-        sta [dst],y
-        iny
-        iny
-        cpy #$7DC8
+        sta SHR_BANK + SHR_SCB,x
+        inx
+        inx
+        cpx #200
         bne fillSCBs
-        ldy #$7E00
         ldx #$0000
 setPalette:
         lda palette,x
-        sta [dst],y
+        sta SHR_BANK + SHR_PALETTE,x
         inx
         inx
-        iny
-        iny
-        cpy #$7E20
+        cpx #32
         bne setPalette
         rts
 
@@ -1256,12 +1210,6 @@ setPalette:
 palette:
         .word $0000,$0555,$0777,$0AAA,$0CCC,$0B63,$0846,$0D00
         .word $000F,$0FF0,$00F0,$0070,$0520,$0630,$00DF,$0FFF
-
-; Added to drawTile's position: bytes and lines
-offsetX:
-        .word $0000
-offsetY:
-        .word $0008
 
 ; The random number generator: a 32-bit shift register
 seedHigh:
