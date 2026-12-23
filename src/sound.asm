@@ -14,7 +14,6 @@
         .export soundInit, soundShutdown, updateSound, startTune, toggleSound
         .export soundWanted, tuneNext
         .export tuneFloor, tuneBuilding, tuneGameOver, tuneHighScore, tuneWin
-        .export tuneTitle
 
 .segment "BSS"
 
@@ -82,9 +81,6 @@ tuneWin:                        ; C E G C E G, up two octaves
         NOTE 2, 1, 7
         NOTE 5, 2, 7
         NOTE 3, 1, 30
-        .word 0
-tuneTitle:                      ; G
-        NOTE 3, 2, 5
         .word 0
 
 ; Keep the user's volume, halt the oscillators, and copy the samples to sound

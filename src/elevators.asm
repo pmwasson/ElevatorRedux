@@ -19,7 +19,7 @@
         .import soundInit, soundShutdown, updateSound, startTune, toggleSound
         .import soundWanted
         .import tuneFloor, tuneBuilding, tuneGameOver, tuneHighScore, tuneWin
-        .import tuneTitle
+        .import tuneNext
 
 ; Play a sound after the next drawing, at a frequency (sfxgen.py's name_FREQ is
 ; how it was made). Uses A.
@@ -177,8 +177,7 @@ notPausing:
         sta titleChime
         lda #LETTER_PAUSE
         sta titlePause
-        lda #tuneTitle
-        jsr startTune
+        jsr titleNote
         bra lettersMoved
 notInLine:
         jsr moveLetters
@@ -267,6 +266,28 @@ showStep:
         jsr drawScene
         jsr updateSound         ; after drawing, which can't wait
         bra gameLoop
+
+; The title's chime: a note picked at random, but not the same one twice in a row.
+titleNote:
+        ldx #$0003
+        jsr random
+        cmp lastNote
+        bne newNote
+        inc a                   ; the next one up instead
+        and #$0007
+newNote:
+        sta lastNote
+        asl a
+        tax
+        lda titleNotes,x
+        sta soundWanted + SOUND_CHIME * 2
+        stz tuneNext            ; the last game's tune may still be playing
+        rts
+
+; The scale of C, from C to C
+titleNotes:
+        .word CHIME_FREQ, CHIME_FREQ * 9 / 8, CHIME_FREQ * 5 / 4, CHIME_FREQ * 4 / 3
+        .word CHIME_FREQ * 3 / 2, CHIME_FREQ * 5 / 3, CHIME_FREQ * 15 / 8, CHIME_FREQ * 2
 
 ; If the key A is S (or s), turn the sound off or on, and return with Z set.
 ; If not, A is still the key.
@@ -2081,6 +2102,10 @@ drawLine:
 titleChime:
         .res 2
 titlePause:
+        .res 2
+
+; The last note it played (0-7)
+lastNote:
         .res 2
 
 ; The joystick: not 0 if there is one, its timer has been started before, elevators

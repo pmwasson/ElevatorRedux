@@ -39,7 +39,8 @@ Built on Windows. The README has the game and the layout.
   the middle, each at a speed (1/2, 1 or 2 lines a refresh) and in a direction
   picked at random by `pickSpeeds`, once: the user doesn't want them to change
   after that. The speeds are multiples of the slowest, so they are all in line
-  again every 320 moves, and wait there for a beat (`LETTER_PAUSE`) with a chime.
+  again every 320 moves, and wait there for a beat (`LETTER_PAUSE`) with a chime,
+  a random note of the C major scale (`titleNote`).
   They are elevators too: entries after the game's 6
   in `elevators` (`LETTERS`), drawn by `drawElevators`. Any key starts; `L`
   turns on the cheat (no deaths) for that game, Esc quits. Every game ends here
