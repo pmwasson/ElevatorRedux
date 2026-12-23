@@ -13,12 +13,12 @@ steps also depend on every file they .include / .incbin (found by scanning).
   --debug     start Crossrunner stopped in its debugger
   --speed     Slow, Normal, Fast, VeryFast or Unlimited (Crossrunner -Speed=)
   --snap      screenshot the Crossrunner window to build/snap.png, SECONDS
-              after launch (default 20: booting takes about 15); with
+              after launch (default 23: booting takes about 19); with
               --no-run, right away from the Crossrunner already running.
               Then closes the Crossrunner this build started
   --keep      with --snap: leave Crossrunner running
 
-The program is a ProDOS 8 system file, at $2000, with the tiles in it.
+The program is a ProDOS 8 system file, at $2000, with the tiles and sounds in it.
 
 The disk, disk/elevators.po, is disk/template_800k.po (boot blocks and ProDOS
 8) with the game added. ProDOS starts the first *.SYSTEM file it finds, the
@@ -45,7 +45,7 @@ INCLUDE_DIRS = [SRC, BUILD]
 
 
 PROGRAM = "elevators"
-MODULES = ["elevators"]         # the first is linked first: main at offset 0
+MODULES = ["elevators", "sound"]         # the first is linked first: main at offset 0
 SYSTEM_FILE = "ELEVATOR.SYSTEM"    # 15 characters, ProDOS's limit
 
 
@@ -136,6 +136,14 @@ def make_tiles():
     step("tiles", [script, src], [out],
          lambda: run([sys.executable, script, "bin", src, out]))
     return out
+
+
+def make_sounds():
+    script = os.path.join(SCRIPTS, "sfxgen.py")
+    data = os.path.join(BUILD, "sounds.bin")
+    constants = os.path.join(BUILD, "sounds.inc")
+    step("sounds", [script], [data, constants],
+         lambda: run([sys.executable, script, data, constants]))
 
 
 def assemble(module):
@@ -249,6 +257,7 @@ def main():
 
     try:
         make_tiles()            # first: the program includes them
+        make_sounds()
         objects = [assemble(m) for m in MODULES]
         program = link(objects)
         image = make_disk({
@@ -259,7 +268,7 @@ def main():
             fresh_disk(os.path.join(BUILD, PROGRAM + ".po"), image)
             emulator = start_emulator(image, args.debug, args.speed)
         if args.snap is not None:
-            wait = args.snap if args.snap >= 0 else (0 if args.no_run else 20)
+            wait = args.snap if args.snap >= 0 else (0 if args.no_run else 23)
             try:
                 snap(emulator.pid if emulator else None, wait)
             finally:

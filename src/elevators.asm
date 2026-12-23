@@ -14,6 +14,19 @@
 
         .p816
         .include "iigs.inc"
+        .include "sounds.inc"   ; build/, from sfxgen.py
+
+        .import soundInit, soundShutdown, updateSound, startTune, toggleSound
+        .import soundWanted, tuneNext
+        .import tuneFloor, tuneBuilding, tuneGameOver, tuneHighScore, tuneWin
+        .import tuneTitle
+
+; Play a sound after the next drawing, at a frequency (sfxgen.py's name_FREQ is
+; how it was made). Uses A.
+.macro SOUND number, frequency
+        lda #frequency
+        sta soundWanted + number * 2
+.endmacro
 
 ; Positions are fixed point, in a word: pixels (or lines) in the high byte and
 ; 256ths in the low one. Both fit: X goes up to 240 and Y to 160. They are
@@ -57,6 +70,7 @@ isIIgs:
         jsr makeDeadMan
         jsr shiftMan
         jsr stirSeed
+        jsr soundInit
 
 ; Keep the video settings to put back when we quit, then set up the border and,
 ; for the game over screen, 40-column text with MouseText. No shadowing: we
@@ -105,6 +119,8 @@ LETTER_MIDDLE = 92              ; the line of their tops
 LETTER_TRAVEL = 80              ; the beam is at the highest just after they are drawn
 LETTER_X      = 12              ; the first shaft (byte), and from one to the next
 LETTER_STEP   = 16
+LETTER_PERIOD = LETTER_TRAVEL * 4 ; moves from one time in line to the next
+LETTER_PAUSE  = 40              ; refreshes they stay in line: a beat
 
         jsr clearScreen
         lda #LETTER_X
@@ -119,6 +135,9 @@ titleShaft:
         cmp #LETTER_X + LETTER_COUNT * LETTER_STEP
         bne titleShaft
         jsr pickSpeeds
+        lda #$0001              ; they are in line now
+        sta titleChime
+        stz titlePause
         jsr drawLetters
         jsr waitVBL
         sep #$20
@@ -130,19 +149,39 @@ titleShaft:
         .a16
 
 ; Until a key is pressed, move the letters, and stir the random seed. L turns on
-; the cheat (the man can't be hit), Esc quits.
+; the cheat (the man can't be hit), S turns the sound off or on, Esc quits. Each
+; time the letters are in line there is a chime, and they wait for a beat.
 waitTitleKey:
         inc seedLow
         dec seedHigh
+        lda titlePause
+        beq notPausing
+        dec titlePause
+        bra lettersMoved
+notPausing:
+        dec titleChime
+        bne notInLine
+        lda #LETTER_PERIOD + 1  ; (they don't move this time)
+        sta titleChime
+        lda #LETTER_PAUSE
+        sta titlePause
+        lda #tuneTitle
+        jsr startTune
+        bra lettersMoved
+notInLine:
         jsr moveLetters
+lettersMoved:
         jsr waitVBL
         jsr drawLetters
+        jsr updateSound
         lda KBD
         and #$0080
         beq waitTitleKey
         lda KBD
         and #$007F
         sta KBDSTRB
+        jsr checkSoundKey
+        beq waitTitleKey
         cmp #KEY_ESC
         bne notEscape
         jmp quit
@@ -212,7 +251,23 @@ gameLoop:
 showStep:
         jsr waitVBL
         jsr drawScene
+        jsr updateSound         ; after drawing, which can't wait
         bra gameLoop
+
+; If the key A is S (or s), turn the sound off or on, and return with Z set.
+; If not, A is still the key.
+checkSoundKey:
+        pha
+        and #$00DF
+        cmp #KEY_S
+        bne notSoundKey
+        jsr toggleSound
+        pla
+        lda #$0000              ; Z set
+        rts
+notSoundKey:
+        pla                     ; Z clear: it is never 0
+        rts
 
 ; Pick a speed and a direction for each of the title's letters.
 pickSpeeds:
@@ -274,8 +329,9 @@ drawLetters:
         sta elevatorEnd
         jmp drawElevators
 
-; Put the video settings back as they were and quit to ProDOS.
+; Put the sound and video settings back as they were and quit to ProDOS.
 quit:
+        jsr soundShutdown
         sep #$20
         .a8
         lda old80Columns
@@ -335,9 +391,9 @@ notIIgsText:
         .byte "ELEVATORS NEEDS AN APPLE IIGS.", $0D
         .byte "PRESS ANY KEY TO EXIT", 0
 
-; Esc quits, at any time. The man runs while the right or left arrow key is held
-; down, and stops when it is let go; with both, the last one pressed counts. He
-; climbs by himself. While he is dying, after a while a key brings the next man.
+; Esc quits, and S turns the sound off or on, at any time. The man runs while the
+; right or left arrow key is held down, and stops when it is let go; with both, the
+; last one pressed counts. He climbs by himself. While he is dying, after a while a key brings the next man.
 readKeys:
         .a16
         .i16
@@ -347,8 +403,19 @@ readKeys:
         lda KBD
         bpl noNewKey
         and #$7F
+        cmp #KEY_S              ; the sound key doesn't stop him
+        beq soundKeyPressed
+        cmp #KEY_S + $20
+        beq soundKeyPressed
         sta key
         sta heldKey
+        bra noNewKey
+soundKeyPressed:
+        rep #$20
+        .a16
+        jsr toggleSound
+        sep #$20
+        .a8
 noNewKey:
         lda KBDSTRB             ; bit 7: a key is down. Clears KBD's bit 7 too
         and #$80
@@ -401,6 +468,8 @@ nextMan:
         stz dyingTime
         lda menLeft
         bne continueGame
+        lda #tuneGameOver
+        jsr startTune
         lda scoreTens
         cmp highTens
         bmi gameOver
@@ -409,6 +478,8 @@ nextMan:
         cmp highOnes
         bmi gameOver
 newHighScore:
+        lda #tuneHighScore
+        jsr startTune
         lda scoreOnes
         sta highOnes
         lda scoreTens
@@ -504,11 +575,18 @@ gameOverLine:
         adc scoreOnes
         sta TEXT_ROW9+25
 gameOverKey:
+        jsr waitVBL
+        jsr updateSound
         lda KBD
         and #$0080
         beq gameOverKey
         lda KBD
         and #$007F
+        jsr checkSoundKey
+        bne notGameOverSound
+        sta KBDSTRB
+        bra gameOverKey
+notGameOverSound:
         cmp #KEY_ESC
         beq gameOverEscape
         sta KBDSTRB
@@ -540,6 +618,7 @@ moveMan:
         bne dyingStep
         dec menLeft
         inc statusChanged
+        SOUND SOUND_HIT, HIT_FREQ
 dyingStep:
         lda dyingTime
         cmp #DYING_TIME
@@ -551,9 +630,15 @@ manGone:
 notDying2:
         lda manDir
         cmp #$0004
-        beq climbing
+        bne notClimbing
+        jmp climbing
+notClimbing:
         lda manMoving
-        beq moveManDone
+        bne isRunning
+        rts
+isRunning:
+        lda manX
+        sta stepFrom
         lda manDir
         beq runningRight
 
@@ -562,15 +647,22 @@ notDying2:
         sbc manSpeed
         sta manX
         cmp #LEFT_WALL + 1
-        bcs moveManDone
+        bcs ranLeft
         lda #LEFT_WALL
         sta manX
+ranLeft:
+        jsr footstep
+        lda manX
+        cmp #LEFT_WALL
+        bne moveManDone
         lda manY                ; ladders on this side: floors 2 and 4
         cmp #BOTTOM_FLOOR - FLOOR
-        beq startClimbing
+        beq leftLadder
         cmp #BOTTOM_FLOOR - 3 * FLOOR
-        beq startClimbing
+        beq leftLadder
         rts
+leftLadder:
+        jmp startClimbing
 
 runningRight:
         lda manX
@@ -578,12 +670,19 @@ runningRight:
         adc manSpeed
         sta manX
         cmp #RIGHT_WALL
-        bcc moveManDone
+        bcc ranRight
         lda #RIGHT_WALL
         sta manX
+ranRight:
+        jsr footstep
+        lda manX
+        cmp #RIGHT_WALL
+        bne moveManDone
         lda manY
         cmp #TOP_FLOOR
-        beq buildingDone
+        bne buildingDoneNear
+        jmp buildingDone
+buildingDoneNear:
         cmp #BOTTOM_FLOOR       ; and on this side: 1 and 3
         beq startClimbing
         cmp #BOTTOM_FLOOR - 2 * FLOOR
@@ -601,12 +700,26 @@ moveManDone:
 
 climbing:
         lda manY
+        sta stepFrom
         sec
         sbc manSpeed
         sta manY
         cmp climbTo
         beq climbed
-        bcs moveManDone
+        bcc climbed
+        eor stepFrom            ; a tick for each rung (8 lines), going up
+        and #$0800
+        beq climbQuiet
+        lda manY
+        and #$1800
+        xba
+        lsr a
+        lsr a
+        tax
+        lda rungFreqs,x
+        sta soundWanted + SOUND_RUNG * 2
+climbQuiet:
+        rts
 climbed:
         lda climbTo             ; he may have gone a little past it
         sta manY
@@ -616,7 +729,31 @@ climbed:
         sta lastX
         jsr addFloor
         inc statusChanged
+        lda #tuneFloor
+        jmp startTune
+
+; A footstep each time he gets to his other frame, which is every 8 pixels; the two
+; sound a little different. manX = where he is now, stepFrom = where he was.
+footstep:
+        lda manX
+        eor stepFrom
+        and #$0800
+        beq footstepDone
+        lda manX
+        and #$0800
+        beq otherFoot
+        SOUND SOUND_STEP, STEP_FREQ
         rts
+otherFoot:
+        SOUND SOUND_STEP, STEP_FREQ * 5 / 4
+footstepDone:
+        rts
+stepFrom:
+        .word $0000
+
+; The ladder's ticks, by how far he still has to go: 0 to 3 times 8 lines
+rungFreqs:
+        .word RUNG_FREQ * 3 / 2, RUNG_FREQ * 5 / 4, RUNG_FREQ * 9 / 8, RUNG_FREQ
 
 ; Out the top right: the next building is faster. After 8, quit.
 buildingDone:
@@ -627,8 +764,17 @@ buildingDone:
         beq allBuildingsDone
         jsr addFloor
         inc building
+        lda #tuneBuilding
+        jsr startTune
         jmp nextBuilding
 allBuildingsDone:
+        lda #tuneWin
+        jsr startTune
+winLoop:
+        jsr waitVBL
+        jsr updateSound
+        lda tuneNext
+        bne winLoop
         jmp quit
 
 ; Put each elevator on a floor picked at random, parked, going up or down.
@@ -668,7 +814,9 @@ placeDown:
         bne placeElevator
         rts
 
-; Park elevator elevatorIndex for a while: parkTime and up to 63 refreshes more.
+; Park elevator elevatorIndex for a while: parkTime and up to 63 refreshes more. At
+; the top and the bottom it turns around now, so that its lamps show where it goes
+; next.
 parkElevator:
         ldx #$0006
         jsr random
@@ -676,11 +824,28 @@ parkElevator:
         adc parkTime
         ldy elevatorIndex
         sta elevatorWait,y
+        lda elevators,y
+        cmp #TOP_FLOOR
+        beq turnElevator
+        cmp #BOTTOM_FLOOR
+        bne elevatorTurned
+        lda elevatorSpeed,y
+        bmi elevatorTurned           ; at the bottom, and going up already
+        bra reverseElevator
+turnElevator:
+        lda elevatorSpeed,y
+        bpl elevatorTurned
+reverseElevator:
+        eor #$FFFF
+        inc a
+        sta elevatorSpeed,y
+elevatorTurned:
         rts
 
 ; Move the 6 elevators. Each goes up and down its shaft and parks at every floor
-; for a random time. Its lamp is red while it is parked and green from greenTime
-; refreshes before it goes until it parks again.
+; for a random time. Its lamps are red while it is parked and green from greenTime
+; refreshes before it goes until it parks again; they are at its top if it goes up
+; (next), at its bottom if down.
 moveElevators:
         stz elevatorIndex
 moveElevator:
@@ -689,25 +854,11 @@ moveElevator:
         beq elevatorMoving
         dec a
         sta elevatorWait,y
-        bne nextElevator
+        beq elevatorGoes
+        jmp nextElevator
 
-; Time to go: to the next floor, turning around at the top and the bottom.
-        lda elevators,y
-        cmp #TOP_FLOOR
-        beq turnElevator
-        cmp #BOTTOM_FLOOR
-        bne setTarget
-        lda elevatorSpeed,y
-        bmi setTarget           ; at the bottom, and going up already
-        bra reverseElevator
-turnElevator:
-        lda elevatorSpeed,y
-        bpl setTarget
-reverseElevator:
-        eor #$FFFF
-        inc a
-        sta elevatorSpeed,y
-setTarget:
+; Time to go: to the next floor.
+elevatorGoes:
         lda elevatorSpeed,y
         bmi targetUp
         lda elevators,y
@@ -741,6 +892,7 @@ elevatorArrived:
         lda elevatorTarget,y    ; it may have gone a little past it
         sta elevators,y
         jsr parkElevator
+        jsr ringBell
 nextElevator:
         lda elevatorIndex
         clc
@@ -751,6 +903,67 @@ nextElevator:
         jmp moveElevator
 elevatorsMoved:
         rts
+
+; Elevator elevatorIndex stops at a floor: a bell, but only if it is the one the man
+; has to pass next (bells for more of them are too many to tell apart).
+ringBell:
+        jsr findNext
+        cpy elevatorIndex
+        bne noBell
+        SOUND SOUND_DING, DING_FREQ
+noBell:
+        rts
+
+; Y = the elevator the man has to pass next: the first in front of him that he isn't
+; past yet (it can still hit him). At the end of a floor there is none, so the one
+; nearest to him, as he has to turn around.
+findNext:
+        lda manX
+        xba
+        and #$00FF
+        sta findX
+        lda manDir
+        cmp #$0004
+        bne findDir
+        lda lastDir             ; climbing
+findDir:
+        cmp #$0000
+        bne findLeft
+        ldy #$0000
+findRight:
+        lda elevatorX,y         ; bytes: 2 pixels
+        asl a
+        clc
+        adc #HIT_X - 1
+        cmp findX
+        bcs nextFound
+        cpy #LETTERS - ELEVATOR_SIZE
+        beq nextFound
+        tya
+        clc
+        adc #ELEVATOR_SIZE
+        tay
+        bra findRight
+findLeft:
+        ldy #LETTERS - ELEVATOR_SIZE
+findLeftNext:
+        lda elevatorX,y
+        asl a
+        sec
+        sbc #HIT_X
+        cmp findX
+        bcc nextFound
+        cpy #$0000
+        beq nextFound
+        tya
+        sec
+        sbc #ELEVATOR_SIZE
+        tay
+        bra findLeftNext
+nextFound:
+        rts
+findX:
+        .word $0000
 
 ; hit = not 0 if an elevator, moving or not, is on the man.
 checkHit:
@@ -1294,8 +1507,19 @@ drawParked:
         jsr drawBlock
         lda #$0077              ; color 7, red
 
-; The lamps: 2 x 2 pixels, a byte on 2 lines, in both top corners
+; The lamps: 2 x 2 pixels, a byte on 2 lines, in both top corners if it goes up, or
+; both bottom corners
 drawLamp:
+        pha
+        ldy elevatorIndex
+        lda elevatorSpeed,y
+        bmi lampsAtTop
+        txa
+        clc
+        adc #14 * 160
+        tax
+lampsAtTop:
+        pla
         sep #$20
         .a8
         sta SHR_BANK + SHR_PIXELS,x
@@ -1534,6 +1758,13 @@ drawLine:
         .word $0000
 
 .segment "BSS"        ; not in the file, and not cleared
+
+; The title screen: moves until the letters are in line, and refreshes until they
+; go on when they are
+titleChime:
+        .res 2
+titlePause:
+        .res 2
 
 ; Where drawElevators stops
 elevatorEnd:

@@ -19,8 +19,8 @@ Built on Windows. The README has the game and the layout.
 ## Building
 
 - `src\build.bat` runs `scripts/build.py` (a small make, like the user's
-  other IIGS projects): tiles PNG -> `build/tiles.bin`, ca65 (which includes
-  the tiles), ld65, the disk, Crossrunner (`-ROM01`).
+  other IIGS projects): tiles PNG -> `build/tiles.bin`, sounds (`sfxgen.py`)
+  -> `build/sounds.bin`, ca65 (which includes both), ld65, the disk, Crossrunner (`-ROM01`).
 - The program is a ProDOS 8 system file: a flat binary at $2000 in bank 0
   (`link.cfg`), started in emulation mode. `BSS` ($0C00-$1FFF) isn't in the
   file and isn't cleared. Direct page: $80 up.
@@ -29,7 +29,7 @@ Built on Windows. The README has the game and the layout.
 - The disk: `disk/template_800k.po` is LittleMoreBrickout's template (boot
   blocks and ProDOS 8 2.4.2; its `scripts/makedisk.py` made it), renamed
   /ELEVATORS. ProDOS starts the first `*.SYSTEM` file. The title is up about
-  15 seconds after starting Crossrunner (`--snap` waits 20).
+  19 seconds after starting Crossrunner (`--snap` waits 23).
 - Tools: cc65 (`ca65`, `ld65`), AppleCommander `ac-windows`, Python 3 with
   Pillow, Crossrunner.
 
@@ -39,7 +39,8 @@ Built on Windows. The README has the game and the layout.
   the middle, each at a speed (1/2, 1 or 2 lines a refresh) and in a direction
   picked at random by `pickSpeeds`, once: the user doesn't want them to change
   after that. The speeds are multiples of the slowest, so they are all in line
-  again every 320 refreshes. They are elevators too: entries after the game's 6
+  again every 320 moves, and wait there for a beat (`LETTER_PAUSE`) with a chime.
+  They are elevators too: entries after the game's 6
   in `elevators` (`LETTERS`), drawn by `drawElevators`. Any key starts; `L`
   turns on the cheat (no deaths), Esc quits.
 - The random seed: `stirSeed` (the clock and the beam's place) at the start, and
@@ -57,7 +58,8 @@ Built on Windows. The README has the game and the layout.
   a key is down), and climbs by himself. Esc quits.
 - Elevators: all at one speed in a building (it never changes), from floor to
   floor, parked at each for a random time. The lamps, 2 x 2 pixels in
-  both top corners of the tile (so keep the art out of there), are red while
+  both top corners of the tile if it goes up (next), both bottom corners if down
+  (so keep the art out of all four; it turns around when it parks), are red while
   parked and green from `greenTime` before it goes until it parks again.
   Touching one kills, parked or not. The player has to be able to trust
   these rules: the 1991 elevators changed speed at random at the top and bottom,
@@ -73,6 +75,15 @@ Built on Windows. The README has the game and the layout.
   drawn after that, only when it changes.
 - The drawing loops are unrolled, with the direct page on the tile and the data
   bank at $E1: no variables in there without `f:`.
+- Sound (`sound.asm`, a cut-down copy of LittleMoreBrickout's driver): the Ensoniq
+  directly, no interrupts, and mono only: the user never wants stereo. The game
+  notes what to play (`SOUND`, `startTune`) and `updateSound` starts it after
+  `drawScene`, as drawing can't wait. An oscillator for each sound; tunes are
+  notes on SOUND_CHIME, one tune at a time. Only one
+  elevator has a bell, as it stops at a floor: the one he has to pass next
+  (`findNext`). Bells for all those nearby were too many to tell apart. S turns the sound
+  off or on. The samples are synthesized by `scripts/sfxgen.py`, bigger ones
+  first. Claude can't hear them: the user judges how they sound.
 - Score: floors climbed, two digits (`scoreTens`:`scoreOnes`), plus a high
   score kept while the program runs. After building 8 the game quits.
 - Unused code left in: `setSeed`. Unused tiles: 11, 12 were
@@ -107,9 +118,8 @@ Keep to these:
   the refreshes since he was hit, so it can pick one. `makeDeadMan` and `drawDead`
   handle one tile now (color 1 is see-through).
 
-Others: a way back to the title instead of quitting;
-sound (LittleMoreBrickout drives the Ensoniq directly); save the high score;
-a win screen after building 8.
+Others: a way back to the title instead of quitting; save the high score; a win
+screen after building 8 (it only plays a tune now).
 
 ## Coding conventions
 

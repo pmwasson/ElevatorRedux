@@ -13,6 +13,7 @@ KBDSTRB     = $E1C010   ; clears the key's bit 7. Read, bit 7: a key is down
 KEY_LEFT    = $08
 KEY_RIGHT   = $15
 KEY_ESC     = $1B
+KEY_S       = $53
 RDVBLBAR    = $E1C019   ; bit 7: in the vertical blank
 RDALTCHAR   = $E1C01E   ; bit 7: the alternate character set is on
 RD80VID     = $E1C01F   ; bit 7: 80-column text is on
@@ -23,6 +24,23 @@ HORIZCNT    = $E1C02F   ; and across it
 CLOCKCTL    = $E1C034   ; low nibble: the border color
 SHADOW      = $E1C035   ; what not to shadow, a bit each
 SHADOW_NONE = $1E       ; no hi-res or Super Hi-Res page (text still is)
+
+; The Ensoniq sound chip (DOC): SOUNDCTL picks its registers or its 64K of RAM
+SOUNDCTL    = $E1C03C   ; bit 7: busy, 6: RAM, 5: auto-increment, 0-3: volume
+SOUNDDATA   = $E1C03D   ; (read it twice: the first is stale)
+SOUNDADRL   = $E1C03E   ; the register, or the address in RAM
+SOUNDADRH   = $E1C03F
+GLU_RAM     = $40
+GLU_AUTOINC = $20
+DOC_FREQ_LO = $00       ; the registers: + the oscillator's number
+DOC_FREQ_HI = $20
+DOC_VOLUME  = $40
+DOC_POINTER = $80       ; the page of its samples in RAM
+DOC_CONTROL = $A0
+DOC_SIZE_RES = $C0
+DOC_OSC_ENABLE_REG = $E1 ; (oscillators - 1) * 2
+DOC_HALT    = $01       ; in DOC_CONTROL
+DOC_ONE_SHOT = $02      ; play once, then halt
 
 ; Text page 1, in bank $E0 (the screen itself, not its shadow in bank 0)
 TEXTPAGE    = $E00400
