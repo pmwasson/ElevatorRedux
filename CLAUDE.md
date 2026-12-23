@@ -126,8 +126,8 @@ Keep to these:
 
 ## Ideas for modernizing (not done yet)
 
-Save the high score; a fancier win screen (it is the game over screen with other
-words).
+A fancier win screen (it is the game over screen with other words). Not saving the
+high score to disk: the user doesn't want it, as scores don't vary much.
 
 ## Coding conventions
 
