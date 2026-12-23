@@ -1790,52 +1790,85 @@ drawMasked:
         pld
         rts
 
-; Draw the squashed man onto what saveBack just saved.
+; Draw the knocked-out man onto what saveBack just saved. The stars take about 5
+; refreshes for each of the frames, so they go around his head in about a second.
 drawDead:
+        lda dyingTime
+        asl a
+        clc
+        adc dyingTime
+        lsr a
+        lsr a
+        lsr a
+        lsr a
+        and #STAR_FRAMES - 1
+        xba                     ; 256 bytes each
+        clc
+        adc #deadMan
+        phd
+        tcd
         SCREENBANK
         .repeat 16, row
         .repeat 4, col
         lda f:spriteBack + row * 8 + col * 2
-        and f:deadMask + row * 8 + col * 2
-        ora f:deadImage + row * 8 + col * 2
+        and z:row * 8 + col * 2
+        ora z:128 + row * 8 + col * 2
         sta a:SHR_PIXELS + row * 160 + col * 2,x
         .endrepeat
         .endrepeat
         plb
+        pld
         rts
 
-; Get the squashed man ready to draw. He is red, so he can't just be ANDed on
-; like the running man: in his tile, color 1 (the background's gray) is the
-; part to see through. deadMask is $F there and 0 on him, deadImage the
-; opposite: 0 there and his own colors on him.
-DEAD_TILE = tiles + 10 * 128
+; Get the knocked-out man ready to draw. He and his stars have colors, so he can't
+; just be ANDed on like the running man: in his tiles, color 1 (the background's
+; gray) is the part to see through. For each frame, deadMan has a mask of 128 bytes,
+; $F there and 0 on him, and then an image, the opposite: 0 there and his own
+; colors on him.
+DEAD_TILES  = tiles + 79 * 128
+STAR_FRAMES = 4                 ; a power of 2
 makeDeadMan:
-        ldx #$007F
+        ldx #$0000              ; in the tiles
+        ldy #$0000              ; in deadMan
         sep #$20                ; a byte, 2 pixels, at a time
         .a8
 deadPixels:
-        stz deadMask,x
-        lda DEAD_TILE,x
+        lda #$00
+        sta deadMan,y
+        lda DEAD_TILES,x
         and #$F0
         cmp #$10
         bne deadRight
         lda #$F0
-        sta deadMask,x
+        sta deadMan,y
 deadRight:
-        lda DEAD_TILE,x
+        lda DEAD_TILES,x
         and #$0F
         cmp #$01
         bne deadPixelsDone
         lda #$0F
-        ora deadMask,x
-        sta deadMask,x
+        ora deadMan,y
+        sta deadMan,y
 deadPixelsDone:
-        lda deadMask,x
+        lda deadMan,y
         eor #$FF
-        and DEAD_TILE,x
-        sta deadImage,x
-        dex
-        bpl deadPixels
+        and DEAD_TILES,x
+        sta deadMan + 128,y
+        inx
+        iny
+        tya
+        and #$7F
+        bne deadPixels
+        rep #$20                ; the next frame: skip the image
+        .a16
+        tya
+        clc
+        adc #$0080
+        tay
+        sep #$20
+        .a8
+        cpx #STAR_FRAMES * 128
+        bne deadPixels
         rep #$20
         .a16
         rts
@@ -1946,11 +1979,9 @@ manAddr:
 manShifted:
         .res 4 * 128
 
-; The squashed man, from makeDeadMan
-deadMask:
-        .res 128
-deadImage:
-        .res 128
+; The knocked-out man, from makeDeadMan: for each frame a mask and an image
+deadMan:
+        .res STAR_FRAMES * 256
 .segment "CODE"
 
 ; Fill the screen with color 1, SCBs 0 (320 mode, palette 0), and set

@@ -44,7 +44,7 @@ Crossrunner.
 
 - `src`: `elevators.asm` (the game), `sound.asm` (the Ensoniq), `iigs.inc` (hardware, ROM and
   ProDOS 8), `link.cfg` and `build.bat`
-- `images\tiles.png`: the 79 tiles, 16 x 16, indexed color, to edit in
+- `images\tiles.png`: the 83 tiles, 16 x 16, indexed color, to edit in
   Aseprite (the tile numbers are in `scripts\tilesgen.py`)
 - `scripts`: the build, `tilesgen.py`, and `sfxgen.py`, which synthesizes the
   sounds

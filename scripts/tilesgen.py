@@ -1,6 +1,6 @@
 """The tiles (tiles.bin) as a PNG, to draw in Aseprite, and back.
 
-tiles.bin is 79 tiles of 16 x 16 pixels, Super Hi-Res 320 mode: 4 bits
+tiles.bin is 83 tiles of 16 x 16 pixels, Super Hi-Res 320 mode: 4 bits
 a pixel (the left one in the high nibble), 8 bytes a line, 128 bytes a tile,
 tile N at N * 128. drawTile copies a tile over the screen; drawSprite (the
 man) ANDs it on, so his color 15 ($F) pixels let the background through.
@@ -19,7 +19,7 @@ Which tile is which (the game's tile numbers):
     9, 63, 65, 67, 69   a ladder's top, on each of those walls (ladderTiles)
     7      an elevator shaft: the elevators erase themselves with it
     8      a ladder
-    10     the man, squashed
+    10     unused (it was the squashed man)
     11, 12 unused: for inside the buildings (a picture, a table with a vase)
     13, 14 unused: for the tops of the buildings (an aerial, a chimney)
     15     blank: erases the squashed man when the next man comes
@@ -29,6 +29,8 @@ Which tile is which (the game's tile numbers):
     58-61  BUILDING (2 tiles), LEVEL, MEN
     70     unused
     71-78  the title's letters: A E L O R S T V
+    79-82  the man knocked out, with stars circling his head: 4 frames, each star
+           goes 1/4 of the way to the next one's place. Color 1 is see-through
 """
 
 import sys
@@ -36,7 +38,7 @@ from PIL import Image
 
 TILE = 16
 ACROSS = 8
-COUNT = 79
+COUNT = 83
 BYTES = TILE * TILE // 2
 
 # palette 0 ($0RGB), from src/elevators.asm (palette)

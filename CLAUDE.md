@@ -76,8 +76,8 @@ Built on Windows. The README has the game and the layout.
   floor is more than he needs to run past, with time to react.
 - `drawScene` takes the man off (`spriteBack`), draws the elevators with the
   lines of shaft they leave (`elevatorDrawn`: where each was), then the man on
-  top (`saveBack`, then `drawMasked`: ANDed on; or `drawDead`: the squashed
-  man, tile 10, where color 1 is see-through). It has to finish before the beam
+  top (`saveBack`, then `drawMasked`: ANDed on; or `drawDead`: the
+  knocked-out man, where color 1 is see-through). It has to finish before the beam
   gets to line 32, 94 lines after line 200: it takes 78 at worst. The status is
   drawn after that, only when it changes.
 - The drawing loops are unrolled, with the direct page on the tile and the data
@@ -99,7 +99,10 @@ Built on Windows. The README has the game and the layout.
   their tops; 70 is black. 71-78 are the title's letters.
 - The man's running tiles (0-3) have a copy a pixel to the right for odd
   positions, made at the start (`shiftMan`): their last column has to stay
-  empty. The squashed man is drawn on even pixels.
+  empty. The knocked-out man is drawn on even pixels: 4 frames
+  (tiles 79-82) of 3 stars circling his head, picked by `dyingTime`. The user asked
+  for him, as in an old cartoon, to replace a squashed, bloody one: don't bring
+  that back.
 
 ## Fixed since 1991
 
@@ -120,18 +123,13 @@ Keep to these:
 
 ## Ideas for modernizing (not done yet)
 
-- Wanted: replace the squashed, bloody man (tile 10), which the user really
-  doesn't like, with a man lying down, knocked out, with stars circling his
-  head, like an old cartoon. The stars need a few frames: `dyingTime` counts
-  the refreshes since he was hit, so it can pick one. `makeDeadMan` and `drawDead`
-  handle one tile now (color 1 is see-through).
-
-Others: save the high score; a
-fancier win screen (it is the game over screen with other words).
+Save the high score; a fancier win screen (it is the game over screen with other
+words).
 
 ## Coding conventions
 
 Follow the user's other ca65 IIGS projects (e.g. `../../LittleMoreBrickout`):
 plain comments that say what and why, `.a16` / `.i16` after every width
-change, and the build's small-make style. Commit only when asked; the user
-writes the remote / pushes.
+change, and the build's small-make style. Commit finished, tested work
+without asking (the user said so in December 2026); the user writes the remote /
+pushes.
