@@ -1199,12 +1199,14 @@ shaftLoop:
         rts
 
 ; Decorate the building: DECOR_MIN to DECOR_MAX things picked at random, each in a
-; place of its own. Pictures and tables with a vase go on the floors, between the
+; place of its own: the first on the roof, the next DECOR_INSIDE inside, and the rest
+; anywhere. Pictures and tables with a vase go on the floors, between the
 ; shafts (never in one: the elevators would wipe them) and away from the ladders;
 ; aerials and chimneys go on the roof. They cost no time later: the man puts back
 ; whatever was behind him anyway.
 DECOR_MIN    = 3
-DECOR_MAX    = 8
+DECOR_MAX    = 10
+DECOR_INSIDE = 2                ; at least; and at least 1 on the roof
 DECOR_TILE   = 11               ; a picture, a vase; from DECOR_ROOF, an aerial, a chimney
 DECOR_ROOF   = 2
 decorate:
@@ -1219,6 +1221,15 @@ decorate:
 decorNext:
         ldx #$0002
         jsr random
+        ldy decorIndex
+        beq decorOnRoof
+        cpy #(1 + DECOR_INSIDE) * 2
+        bcs decorPicked
+        and #DECOR_ROOF - 1     ; inside: a picture or a vase
+        bra decorPicked
+decorOnRoof:
+        ora #DECOR_ROOF         ; an aerial or a chimney
+decorPicked:
         sta decorKind
         cmp #DECOR_ROOF
         bcs decorRoof
@@ -1272,7 +1283,9 @@ decorFree:
         inc decorIndex
         lda decorIndex
         cmp decorEnd
-        bne decorNext
+        beq decorated
+        jmp decorNext
+decorated:
         rts
 
 ; The building, the score and the men left, at the right of the screen.

@@ -94,7 +94,8 @@ Built on Windows. The README has the game and the layout.
 - Score: floors climbed, two digits (`scoreTens`:`scoreOnes`), plus a high
   score kept while the program runs. After building 8 the
   end screen says "You Won!!" instead of "Game Over" (`won`).
-- Decorations: `decorate` puts 3-8 in each building, picked at random when it is
+- Decorations: `decorate` puts 3-10 in each building (at least 1 on the
+  roof and 2 inside), picked at random when it is
   drawn: pictures and vases (tiles 11, 12) on the floors between the shafts,
   aerials and chimneys (13, 14) on the roof. Never in a shaft: the elevators
   leave plain shaft behind. They cost nothing while playing.
