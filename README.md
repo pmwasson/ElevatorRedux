@@ -22,7 +22,7 @@ A bell rings each time the next elevator in front of you stops at a floor.
 With a joystick, push it left or right to run; a button does what any key does. It
 is found by itself, also if you plug it in later, and the keyboard still works.
 
-Any key starts the game from the title screen; Esc quits at any time, and S turns
+Any key starts the game from the title screen, where each game ends again; Esc quits at any time, and S turns
 the sound off or on.
 
 ## Running it

@@ -42,7 +42,8 @@ Built on Windows. The README has the game and the layout.
   again every 320 moves, and wait there for a beat (`LETTER_PAUSE`) with a chime.
   They are elevators too: entries after the game's 6
   in `elevators` (`LETTERS`), drawn by `drawElevators`. Any key starts; `L`
-  turns on the cheat (no deaths), Esc quits.
+  turns on the cheat (no deaths) for that game, Esc quits. Every game ends here
+  again, after the end screen (`title`).
 - The random seed: `stirSeed` (the clock and the beam's place) at the start, and
   the title stirs it while it waits for the key.
 - Game over is the only text screen (bank $E0's text page, 40 columns,
@@ -125,7 +126,7 @@ Keep to these:
   the refreshes since he was hit, so it can pick one. `makeDeadMan` and `drawDead`
   handle one tile now (color 1 is see-through).
 
-Others: a way back to the title instead of quitting; save the high score; a
+Others: save the high score; a
 fancier win screen (it is the game over screen with other words).
 
 ## Coding conventions

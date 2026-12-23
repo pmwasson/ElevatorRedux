@@ -75,8 +75,7 @@ isIIgs:
 ; Keep the video settings to put back when we quit, then set up the border and,
 ; for the game over screen, 40-column text with MouseText. No shadowing: we
 ; draw straight to bank $E1, and it would slow down writes to our own variables,
-; which are where hi-res page 1 is. Super Hi-Res memory has to be linear before
-; it is drawn on; it is shown later.
+; which are where hi-res page 1 is.
         sep #$20
         .a8
         lda CLOCKCTL
@@ -102,9 +101,6 @@ isIIgs:
         lda SHADOW
         ora #SHADOW_NONE
         sta SHADOW
-        lda NEWVIDEO
-        ora #$40
-        sta NEWVIDEO
         rep #$20
         .a16
 
@@ -122,6 +118,17 @@ LETTER_STEP   = 16
 LETTER_PERIOD = LETTER_TRAVEL * 4 ; moves from one time in line to the next
 LETTER_PAUSE  = 40              ; refreshes they stay in line: a beat
 
+; Each game ends here again. Super Hi-Res memory has to be linear before it is
+; drawn on; it is shown later.
+title:
+        sep #$20
+        .a8
+        lda NEWVIDEO
+        ora #$40
+        sta NEWVIDEO
+        rep #$20
+        .a16
+        stz cheat
         jsr clearScreen
         lda #LETTER_X
 titleShaft:
@@ -134,6 +141,7 @@ titleShaft:
         adc #LETTER_STEP
         cmp #LETTER_X + LETTER_COUNT * LETTER_STEP
         bne titleShaft
+        jsr lineUpLetters
         jsr pickSpeeds
         lda #$0001              ; they are in line now
         sta titleChime
@@ -151,9 +159,10 @@ titleShaft:
         rep #$20
         .a16
 
-; Until a key or a joystick button is pressed, move the letters, and stir the random seed. L turns on
-; the cheat (the man can't be hit), S turns the sound off or on, Esc quits. Each
-; time the letters are in line there is a chime, and they wait for a beat.
+; Until a key or a joystick button is pressed, move the letters, and stir the
+; random seed. L turns on the cheat (the man can't be hit) for one game, S turns
+; the sound off or on, Esc quits. Each time the letters are in line there is a
+; chime, and they wait for a beat.
 waitTitleKey:
         inc seedLow
         dec seedHigh
@@ -272,6 +281,22 @@ checkSoundKey:
         rts
 notSoundKey:
         pla                     ; Z clear: it is never 0
+        rts
+
+; Put the title's letters in line in the middle.
+lineUpLetters:
+        ldy #LETTERS
+lineUpLetter:
+        lda #LETTER_MIDDLE * 256
+        sta elevators,y
+        lda #LETTER_MIDDLE
+        sta elevatorDrawn,y
+        tya
+        clc
+        adc #ELEVATOR_SIZE
+        tay
+        cpy #LETTERS + LETTER_COUNT * ELEVATOR_SIZE
+        bne lineUpLetter
         rts
 
 ; Pick a speed and a direction for each of the title's letters.
@@ -515,7 +540,7 @@ keepTune:
         sta highTens
 gameOver:
         jsr showGameOver
-        jmp newGame
+        jmp title
 continueGame:
         jmp showStep
 
