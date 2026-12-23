@@ -474,6 +474,8 @@ noButton:
         pla                     ; the return address: we don't go back
         jmp nextMan
 noKeyPressed:
+        lda dyingTime           ; knocked out, he doesn't turn around
+        bne readKeysDone
         lda manDir
         cmp #$0004
         beq readKeysDone
@@ -1910,6 +1912,12 @@ drawDead:
         xba                     ; 256 bytes each
         clc
         adc #deadMan
+        sta drawTemp
+        lda manDir              ; 2, running left: the flipped ones, 1024 bytes on
+        and #$0002
+        xba
+        asl a
+        adc drawTemp            ; (carry is clear)
         phd
         tcd
         SCREENBANK
@@ -1929,7 +1937,8 @@ drawDead:
 ; just be ANDed on like the running man: in his tiles, color 1 (the background's
 ; gray) is the part to see through. For each frame, deadMan has a mask of 128 bytes,
 ; $F there and 0 on him, and then an image, the opposite: 0 there and his own
-; colors on him.
+; colors on him. Then all of it again flipped, for when he was running left: he
+; falls back, away from what he ran into.
 DEAD_TILES  = tiles + 79 * 128
 STAR_FRAMES = 4                 ; a power of 2
 makeDeadMan:
@@ -1974,6 +1983,27 @@ deadPixelsDone:
         .a8
         cpx #STAR_FRAMES * 128
         bne deadPixels
+
+        ldx #$0000
+flipPixels:
+        rep #$20
+        .a16
+        txa                     ; the other end of the line of 8 bytes
+        eor #$0007
+        tay
+        sep #$20
+        .a8
+        lda deadMan,x
+        asl a                   ; swap the 2 pixels
+        adc #$80
+        rol a
+        asl a
+        adc #$80
+        rol a
+        sta deadMan + STAR_FRAMES * 256,y
+        inx
+        cpx #STAR_FRAMES * 256
+        bne flipPixels
         rep #$20
         .a16
         rts
@@ -2101,9 +2131,10 @@ manAddr:
 manShifted:
         .res 4 * 128
 
-; The knocked-out man, from makeDeadMan: for each frame a mask and an image
+; The knocked-out man, from makeDeadMan: for each frame a mask and an image; then the
+; same flipped
 deadMan:
-        .res STAR_FRAMES * 256
+        .res 2 * STAR_FRAMES * 256
 .segment "CODE"
 
 ; He has done all 8 buildings: he hops on the last one's roof, at the bottom of the

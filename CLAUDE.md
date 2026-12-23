@@ -112,7 +112,8 @@ Built on Windows. The README has the game and the layout.
 - The man's running tiles (0-3) have a copy a pixel to the right for odd
   positions, made at the start (`shiftMan`): their last column has to stay
   empty. The knocked-out man is drawn on even pixels: 4 frames
-  (tiles 79-82) of 3 stars circling his head, picked by `dyingTime`. The user asked
+  (tiles 79-82) of 3 stars circling his head, picked by `dyingTime`, and flipped
+  copies (`makeDeadMan`) for when he ran left: he falls back. The user asked
   for him, as in an old cartoon, to replace a squashed, bloody one: don't bring
   that back.
 
