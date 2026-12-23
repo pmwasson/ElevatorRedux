@@ -36,7 +36,7 @@ Built on Windows. The README has the game and the layout.
 ## How the game works
 
 - Title: the letters of ELEVATORS on 9 shafts, bouncing. They start in line in
-  the middle, each at a speed (1, 2 or 4 half lines a refresh) and in a direction
+  the middle, each at a speed (1/2, 1 or 2 lines a refresh) and in a direction
   picked at random by `pickSpeeds`, once: the user doesn't want them to change
   after that. The speeds are multiples of the slowest, so they are all in line
   again every 320 refreshes. They are elevators too: entries after the game's 6
@@ -48,19 +48,27 @@ Built on Windows. The README has the game and the layout.
   MouseText; `TEXTLINE` in `iigs.inc` writes the lines).
 - Play: Super Hi-Res 320 mode, drawn straight to bank $E1 (shadowing off), on
   a screen of 16 x 16 tiles (`drawTile`: column, row).
-- `gameLoop`: a step of the game is `moveElevators` (6 of them, random speeds
-  0-3 lines a step, rerolled at the top and bottom; a hit is a box test),
-  `readKeys` (Esc quits) and `moveMan`. They only change variables; then
-  `waitVBL` and `drawScene`.
-- Speed: `stepSpeeds` has the part of a step to do each refresh, for each
-  building: 0.56 to 1, measured from the 1991 delay loop on an emulated 2.8 MHz
-  IIGS. So below building 8 some refreshes have no step. At 50 Hz the game
-  is a sixth slower.
+- `gameLoop` runs once a refresh (60 a second): `moveElevators`, `readKeys`,
+  `moveMan`, `checkHit` only change variables, then `waitVBL` and `drawScene`.
+- Positions are 8.8 fixed point in a word: the pixel or line is the high byte
+  (`xba`). They are unsigned: `bcc` / `bcs`, not `bmi` / `bpl`. Something that
+  gets to its place or past it is put exactly there.
+- Controls: the man runs while an arrow key is held (bit 7 of `KBDSTRB`, read:
+  a key is down), and climbs by himself. Esc quits.
+- Elevators: all at one speed in a building (it never changes), from floor to
+  floor, parked at each for a random time. The lamp, a bar at the top, is red
+  while parked and green from `greenTime` before it goes until it parks again.
+  Touching one kills, parked or not. The player has to be able to trust
+  these rules: the 1991 elevators changed speed at random at the top and bottom,
+  which the user found unfair, as no skill helped.
+- Difficulty: `manSpeeds`, `elevatorSpeeds`, `parkTimes`, `greenTimes`, a value for
+  each building. Fair means: greenTime + the time to get to him from the next
+  floor is more than he needs to run past, with time to react.
 - `drawScene` takes the man off (`spriteBack`), draws the elevators with the
   lines of shaft they leave (`elevatorDrawn`: where each was), then the man on
   top (`saveBack`, then `drawMasked`: ANDed on; or `drawDead`: the squashed
   man, tile 10, where color 1 is see-through). It has to finish before the beam
-  gets to line 32, 94 lines after line 200: it takes 77. The status is
+  gets to line 32, 94 lines after line 200: it takes 78 at worst. The status is
   drawn after that, only when it changes.
 - The drawing loops are unrolled, with the direct page on the tile and the data
   bank at $E1: no variables in there without `f:`.
@@ -69,12 +77,13 @@ Built on Windows. The README has the game and the layout.
 - Unused code left in: `setSeed`. Unused tiles: 11, 12 were
   meant to decorate the inside of the buildings, 13, 14 (aerial, chimney)
   their tops; 70 is black. 71-78 are the title's letters.
-- The man runs in whole bytes (2 pixels a step: `manX` is in bytes, and the
-  drawing copies whole bytes); he climbs and the elevators move by lines.
+- The man's running tiles (0-3) have a copy a pixel to the right for odd
+  positions, made at the start (`shiftMan`): their last column has to stay
+  empty. The squashed man is drawn on even pixels.
 
 ## Fixed since 1991
 
-Keep to these (each step of the game still does what the 1991 code did):
+Keep to these:
 
 - Native mode from the start until `quitProDOS`; `sep` / `rep` for 8-bit work,
   not `xce`. ROM and ProDOS (MLI) calls need emulation mode.
@@ -94,11 +103,10 @@ Keep to these (each step of the game still does what the 1991 code did):
 - Wanted: replace the squashed, bloody man (tile 10), which the user really
   doesn't like, with a man lying down, knocked out, with stars circling his
   head, like an old cartoon. The stars need a few frames: `dyingTime` counts
-  the steps since he was hit, so it can pick one. `makeDeadMan` and `drawDead`
+  the refreshes since he was hit, so it can pick one. `makeDeadMan` and `drawDead`
   handle one tile now (color 1 is see-through).
 
-Others: Smoother running (he moves 2 pixels a step, and steps aren't evenly spaced
-below building 8); a way back to the title instead of quitting;
+Others: a way back to the title instead of quitting;
 sound (LittleMoreBrickout drives the Ensoniq directly); save the high score;
 a win screen after building 8.
 

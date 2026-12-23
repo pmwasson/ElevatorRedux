@@ -15,6 +15,22 @@
         .p816
         .include "iigs.inc"
 
+; Positions are fixed point, in a word: pixels (or lines) in the high byte and
+; 256ths in the low one. Both fit: X goes up to 240 and Y to 160. They are
+; unsigned, so compare them with bcc / bcs. Speeds are the same, for each refresh
+; of the screen (60 a second).
+FLOOR         = 32 * 256        ; from one floor to the next
+TOP_FLOOR     = 32 * 256        ; where the man and the elevators are on it
+BOTTOM_FLOOR  = 160 * 256
+LEFT_WALL     = 16 * 256        ; as far as the man goes
+RIGHT_WALL    = 240 * 256
+HIT_X         = 12              ; he is hit when closer than this to an
+HIT_Y         = 14              ; elevator, both ways (they are 16 x 16)
+ELEVATOR_SIZE = 14              ; bytes for each in elevators
+LETTERS       = 6 * ELEVATOR_SIZE ; where the title's letters start there
+DYING_KEY     = 45              ; refreshes until a key brings the next man
+DYING_TIME    = 150             ; and until he comes by himself
+
 .segment "CODE"
 
 ; The program starts here, from ProDOS: emulation mode. Check that this is a
@@ -39,6 +55,7 @@ isIIgs:
         phk
         plb
         jsr makeDeadMan
+        jsr shiftMan
         jsr stirSeed
 
 ; Keep the video settings to put back when we quit, then set up the border and,
@@ -79,7 +96,7 @@ isIIgs:
 
 ; The title screen: the letters of ELEVATORS on shafts of their own, going up
 ; and down. They start in a line in the middle, each at a speed and in a
-; direction picked at random, which they keep. The speeds are 1, 2 and 4 half
+; direction picked at random, which they keep. The speeds are 1/2, 1 and 2
 ; lines a refresh, and they all turn around LETTER_TRAVEL lines from the middle:
 ; so when the slowest has been to one end and back, the others have been 2 or 4
 ; times, and they are all in line in the middle again (every 320 refreshes).
@@ -101,15 +118,7 @@ titleShaft:
         adc #LETTER_STEP
         cmp #LETTER_X + LETTER_COUNT * LETTER_STEP
         bne titleShaft
-        ldx #LETTER_COUNT * 2 - 2
-        lda #LETTER_MIDDLE * 2
-titleLetter:
-        sta letterPos,x
-        dex
-        dex
-        bpl titleLetter
         jsr pickSpeeds
-        stz animFrame           ; letters have only one
         jsr drawLetters
         jsr waitVBL
         sep #$20
@@ -142,8 +151,6 @@ notEscape:
         bne startGame
         inc cheat
 startGame:
-        lda #$0001
-        sta animFrame
 
 ; A new game: Super Hi-Res on (it is off after a game over), building 1,
 ; three men.
@@ -170,96 +177,94 @@ nextBuilding:
         lda #$0002
         sta manDir
         sta lastDir
-        lda #$0008
+        lda #LEFT_WALL
         sta manX
         sta lastX
-        lda #$00A0
+        lda #BOTTOM_FLOOR
         sta manY
         stz hit
         stz dyingTime
         stz manDrawn            ; nothing under him to put back
         stz statusChanged
-        jsr drawScene
-
-; Each step of the game: elevators, keyboard (Esc quits) and the man, then
-; draw it all during the vertical blank, so that no half-drawn frame shows.
-; stepSpeeds has how often: the part of a step to do each time the screen is
-; refreshed. The steps are worked out just before they are drawn.
-gameLoop:
         lda buildingIndex
         asl a
         tax
-        lda stepTime
-        clc
-        adc stepSpeeds,x
-        sta stepTime
-        bcc noStep
+        lda manSpeeds,x
+        sta manSpeed
+        lda elevatorSpeeds,x
+        sta liftSpeed
+        lda parkTimes,x
+        sta parkTime
+        lda greenTimes,x
+        sta greenTime
+        jsr placeElevators
+        jsr drawScene
+
+; Once for each refresh of the screen: move the elevators, read the keyboard
+; (Esc quits), move the man and see if he is hit. Then draw it all during the
+; vertical blank, so that no half-drawn frame shows.
+gameLoop:
+        inc clock
         jsr moveElevators
         jsr readKeys
         jsr moveMan
+        jsr checkHit
 showStep:
         jsr waitVBL
         jsr drawScene
         bra gameLoop
-noStep:
-        jsr waitVBL
-        bra gameLoop
 
 ; Pick a speed and a direction for each of the title's letters.
 pickSpeeds:
-        stz letterIndex
+        lda #LETTERS
+        sta elevatorIndex
 pickSpeed:
         ldx #$0003
         jsr random
         cmp #$0006              ; there are 6: try again
         bcs pickSpeed
         asl a
-        tay
-        lda letterSpeeds,y
-        ldx letterIndex
-        sta letterSpeed,x
-        inx
-        inx
-        stx letterIndex
-        cpx #LETTER_COUNT * 2
+        tax
+        lda letterSpeeds,x
+        ldy elevatorIndex
+        sta elevatorSpeed,y
+        tya
+        clc
+        adc #ELEVATOR_SIZE
+        sta elevatorIndex
+        cmp #LETTERS + LETTER_COUNT * ELEVATOR_SIZE
         bne pickSpeed
         rts
 
 ; Move the title's letters.
 moveLetters:
-        ldx #$0000
         ldy #LETTERS
 moveLetter:
-        lda letterPos,x
+        lda elevators,y
         clc
-        adc letterSpeed,x
-        sta letterPos,x
-        cmp #(LETTER_MIDDLE - LETTER_TRAVEL) * 2
+        adc elevatorSpeed,y
+        sta elevators,y
+        cmp #(LETTER_MIDDLE - LETTER_TRAVEL) * 256
         beq turnLetter          ; every speed stops exactly at the ends
-        cmp #(LETTER_MIDDLE + LETTER_TRAVEL) * 2
+        cmp #(LETTER_MIDDLE + LETTER_TRAVEL) * 256
         bne letterMoved
 turnLetter:
         lda #$0000
         sec
-        sbc letterSpeed,x
-        sta letterSpeed,x
-        lda letterPos,x
+        sbc elevatorSpeed,y
+        sta elevatorSpeed,y
 letterMoved:
-        lsr a
-        sta elevators,y
         tya
         clc
         adc #ELEVATOR_SIZE
         tay
-        inx
-        inx
-        cpx #LETTER_COUNT * 2
+        cmp #LETTERS + LETTER_COUNT * ELEVATOR_SIZE
         bne moveLetter
         rts
 
-; The speeds, in half lines a refresh; negative is up
+; The speeds; negative is up
 letterSpeeds:
-        .word 1, 2, 4, .loword(-1), .loword(-2), .loword(-4)
+        .word $0080, $0100, $0200, .loword(-$0080), .loword(-$0100), .loword(-$0200)
 
 ; Draw the title's letters: they are elevators too, after the game's.
 drawLetters:
@@ -330,51 +335,60 @@ notIIgsText:
         .byte "ELEVATORS NEEDS AN APPLE IIGS.", $0D
         .byte "PRESS ANY KEY TO EXIT", 0
 
-; Esc quits, at any time. The arrow keys turn the man around (not while he
-; climbs: the key waits until he is up). While he is dying, after a while any
-; other key brings the next man.
+; Esc quits, at any time. The man runs while the right or left arrow key is held
+; down, and stops when it is let go; with both, the last one pressed counts. He
+; climbs by himself. While he is dying, after a while a key brings the next man.
 readKeys:
         .a16
         .i16
+        stz key
+        sep #$20
+        .a8
         lda KBD
+        bpl noNewKey
+        and #$7F
         sta key
-        and #$0080
-        beq readKeysDone
+        sta heldKey
+noNewKey:
+        lda KBDSTRB             ; bit 7: a key is down. Clears KBD's bit 7 too
+        and #$80
+        ora key                 ; (even a very short press moves him a little)
+        bne keyIsDown
+        stz heldKey
+keyIsDown:
+        rep #$20
+        .a16
+        stz manMoving
         lda key
-        and #$007F
+        beq noKeyPressed
         cmp #KEY_ESC
         beq escapePressed
+        lda dyingTime
+        cmp #DYING_KEY
+        bcc noKeyPressed
+        pla                     ; the return address: we don't go back
+        jmp nextMan
+noKeyPressed:
         lda manDir
         cmp #$0004
-        bne keyPressed
+        beq readKeysDone
+        lda heldKey
+        cmp #KEY_LEFT
+        bne notLeft
+        lda #$0002
+        bra keyMoves
+notLeft:
+        cmp #KEY_RIGHT
+        bne readKeysDone
+        lda #$0000
+keyMoves:
+        sta manDir
+        inc manMoving
 readKeysDone:
         rts
 escapePressed:
         pla                     ; readKeys' return address: we don't go back
         jmp quit
-keyPressed:
-        sta KBDSTRB
-        lda dyingTime
-        cmp #$0032
-        bmi notDying
-        pla
-        jmp nextMan
-notDying:
-        lda key
-        and #$007F
-        cmp #KEY_LEFT
-        bne notLeft
-        lda #$0002
-        sta manDir
-        rts
-notLeft:
-        cmp #KEY_RIGHT
-        bne notRight
-        lda #$0000
-        sta manDir
-        rts
-notRight:
-        rts
 
 ; The dead man is gone: put the next one where the last
 ; one was standing, and end the game if there are none left.
@@ -514,7 +528,7 @@ addFloor:
 addFloorDone:
         rts
 
-; Move the man one step: dying, climbing, running left or right.
+; Move the man: dying, climbing, running left or right.
 moveMan:
         lda cheat
         bne notDying2
@@ -528,7 +542,7 @@ moveMan:
         inc statusChanged
 dyingStep:
         lda dyingTime
-        cmp #$00C8
+        cmp #DYING_TIME
         beq manGone
         rts
 manGone:
@@ -536,72 +550,72 @@ manGone:
         jmp nextMan
 notDying2:
         lda manDir
+        cmp #$0004
+        beq climbing
+        lda manMoving
+        beq moveManDone
+        lda manDir
         beq runningRight
-        cmp #$0002
-        beq runningLeft
+
+        lda manX
+        sec
+        sbc manSpeed
+        sta manX
+        cmp #LEFT_WALL + 1
+        bcs moveManDone
+        lda #LEFT_WALL
+        sta manX
+        lda manY                ; ladders on this side: floors 2 and 4
+        cmp #BOTTOM_FLOOR - FLOOR
+        beq startClimbing
+        cmp #BOTTOM_FLOOR - 3 * FLOOR
+        beq startClimbing
+        rts
+
+runningRight:
+        lda manX
+        clc
+        adc manSpeed
+        sta manX
+        cmp #RIGHT_WALL
+        bcc moveManDone
+        lda #RIGHT_WALL
+        sta manX
         lda manY
-        dec a
-        dec a
+        cmp #TOP_FLOOR
+        beq buildingDone
+        cmp #BOTTOM_FLOOR       ; and on this side: 1 and 3
+        beq startClimbing
+        cmp #BOTTOM_FLOOR - 2 * FLOOR
+        bne moveManDone
+startClimbing:
+        sec
+        sbc #FLOOR
+        sta climbTo
+        lda manDir
+        sta lastDir
+        lda #$0004
+        sta manDir
+moveManDone:
+        rts
+
+climbing:
+        lda manY
+        sec
+        sbc manSpeed
         sta manY
-        and #$FFE0
-        cmp manY
-        bne climbDone
+        cmp climbTo
+        beq climbed
+        bcs moveManDone
+climbed:
+        lda climbTo             ; he may have gone a little past it
+        sta manY
         lda lastDir
         sta manDir
         lda manX
         sta lastX
         jsr addFloor
         inc statusChanged
-climbDone:
-        rts
-runningLeft:
-        lda manX
-        cmp #$000A
-        bpl stepLeft
-        lda #$0008
-        sta manX
-        lda manY
-        cmp #$0080
-        beq leftLadder
-        cmp #$0040
-        bne moveManDone
-leftLadder:
-        lda manDir
-        sta lastDir
-        lda #$0004
-        sta manDir
-        bra moveManDone
-stepLeft:
-        lda manX
-        sec
-        sbc #$0001
-        sta manX
-        bra moveManDone
-runningRight:
-        lda manX
-        cmp #$0076
-        bmi stepRight
-        lda #$0078
-        sta manX
-        lda manY
-        cmp #$0020
-        beq buildingDone
-        cmp #$00A0
-        beq rightLadder
-        cmp #$0060
-        bne moveManDone
-rightLadder:
-        lda manDir
-        sta lastDir
-        lda #$0004
-        sta manDir
-        bra moveManDone
-stepRight:
-        lda manX
-        clc
-        adc #$0001
-        sta manX
-moveManDone:
         rts
 
 ; Out the top right: the next building is faster. After 8, quit.
@@ -617,82 +631,168 @@ buildingDone:
 allBuildingsDone:
         jmp quit
 
-; Move the 6 elevators, which go up and down at random speeds (0 to 3
-; lines a frame), and see if one hits the man.
-moveElevators:
-        lda animFrame
-        eor #$0001
-        sta animFrame
+; Put each elevator on a floor picked at random, parked, going up or down.
+placeElevators:
         stz elevatorIndex
-elevatorLoop:
-        ldy elevatorIndex
-        lda elevators,y
-        cmp #$00A0
-        beq atBottom
-        cmp #$0020
-        bne moveElevator
-        ldx #$0002
+placeElevator:
+        ldx #$0003
         jsr random
+        cmp #$0005              ; there are 5: try again
+        bcs placeElevator
+        inc a                   ; TOP_FLOOR is 1 * FLOOR
+        xba
+        asl a
+        asl a
+        asl a
+        asl a
+        asl a
         ldy elevatorIndex
-        sta elevatorSpeed,y
-        bra moveElevator
-atBottom:
-        ldx #$0002
+        sta elevators,y
+        ldx #$0001
         jsr random
+        tax
+        lda liftSpeed
+        cpx #$0000
+        beq placeDown
         eor #$FFFF
         inc a
+placeDown:
         ldy elevatorIndex
         sta elevatorSpeed,y
+        jsr parkElevator
+        lda elevatorIndex
+        clc
+        adc #ELEVATOR_SIZE
+        sta elevatorIndex
+        cmp #LETTERS
+        bne placeElevator
+        rts
+
+; Park elevator elevatorIndex for a while: parkTime and up to 63 refreshes more.
+parkElevator:
+        ldx #$0006
+        jsr random
+        clc
+        adc parkTime
+        ldy elevatorIndex
+        sta elevatorWait,y
+        rts
+
+; Move the 6 elevators. Each goes up and down its shaft and parks at every floor
+; for a random time. Its lamp is red while it is parked and green from greenTime
+; refreshes before it goes until it parks again.
+moveElevators:
+        stz elevatorIndex
 moveElevator:
         ldy elevatorIndex
+        lda elevatorWait,y
+        beq elevatorMoving
+        dec a
+        sta elevatorWait,y
+        bne nextElevator
+
+; Time to go: to the next floor, turning around at the top and the bottom.
+        lda elevators,y
+        cmp #TOP_FLOOR
+        beq turnElevator
+        cmp #BOTTOM_FLOOR
+        bne setTarget
+        lda elevatorSpeed,y
+        bmi setTarget           ; at the bottom, and going up already
+        bra reverseElevator
+turnElevator:
+        lda elevatorSpeed,y
+        bpl setTarget
+reverseElevator:
+        eor #$FFFF
+        inc a
+        sta elevatorSpeed,y
+setTarget:
+        lda elevatorSpeed,y
+        bmi targetUp
+        lda elevators,y
+        clc
+        adc #FLOOR
+        bra targetSet
+targetUp:
+        lda elevators,y
+        sec
+        sbc #FLOOR
+targetSet:
+        sta elevatorTarget,y
+        bra nextElevator
+
+elevatorMoving:
         lda elevators,y
         clc
         adc elevatorSpeed,y
         sta elevators,y
-        cmp #$0021
-        bmi clampTop
-        cmp #$00A0
-        bpl clampBottom
-        bra checkHit
-clampTop:
-        lda #$0020
-        sta elevators,y
-        bra checkHit
-clampBottom:
-        lda #$00A0
-        sta elevators,y
-checkHit:
+        lda elevatorSpeed,y
+        bmi movingUp
         lda elevators,y
-        clc
-        adc #$000F
-        cmp manY
-        bmi nextElevator
-        lda elevators,y
-        sec
-        sbc #$000F
-        cmp manY
-        bpl nextElevator
-        lda elevatorX,y
-        sec
-        sbc #$0007
-        cmp manX
-        bpl nextElevator
-        lda elevatorX,y
-        clc
-        adc #$0007
-        cmp manX
-        bmi nextElevator
-        inc hit
+        cmp elevatorTarget,y
+        bcc nextElevator
+        bra elevatorArrived
+movingUp:
+        lda elevatorTarget,y
+        cmp elevators,y
+        bcc nextElevator
+elevatorArrived:
+        lda elevatorTarget,y    ; it may have gone a little past it
+        sta elevators,y
+        jsr parkElevator
 nextElevator:
-        clc
         lda elevatorIndex
+        clc
         adc #ELEVATOR_SIZE
         sta elevatorIndex
-        cmp #ELEVATOR_SIZE * 6
-        beq elevatorsDone
-        jmp elevatorLoop
-elevatorsDone:
+        cmp #LETTERS
+        beq elevatorsMoved
+        jmp moveElevator
+elevatorsMoved:
         rts
+
+; hit = not 0 if an elevator, moving or not, is on the man.
+checkHit:
+        ldy #$0000
+checkElevator:
+        lda elevatorX,y         ; bytes: 2 pixels
+        asl a
+        sta hitTemp
+        lda manX
+        xba
+        and #$00FF
+        sec
+        sbc hitTemp
+        clc
+        adc #HIT_X - 1
+        cmp #HIT_X * 2 - 1
+        bcs notHit
+        lda elevators,y
+        xba
+        and #$00FF
+        sta hitTemp
+        lda manY
+        xba
+        and #$00FF
+        sec
+        sbc hitTemp
+        clc
+        adc #HIT_Y - 1
+        cmp #HIT_Y * 2 - 1
+        bcs notHit
+        lda #$0001
+        sta hit
+notHit:
+        tya
+        clc
+        adc #ELEVATOR_SIZE
+        tay
+        cmp #LETTERS
+        bne checkElevator
+        rts
+hitTemp:
+        .word $0000
 
 ; Draw building number buildingIndex: the walls and floors, the
 ; elevator shafts, the ladders and the status labels.
@@ -706,15 +806,15 @@ drawBuilding:
         sta ladderTile
         lda elevatorTiles,y
         sta elevatorTile
-        sta elevator5Tile
+        sta elevatorTile + 5 * ELEVATOR_SIZE
         clc
         adc #$0002
-        sta elevator2Tile
+        sta elevatorTile + 2 * ELEVATOR_SIZE
         adc #$0002
-        sta elevator3Tile
+        sta elevatorTile + 3 * ELEVATOR_SIZE
         adc #$0002
-        sta elevator1Tile
-        sta elevator4Tile
+        sta elevatorTile + 1 * ELEVATOR_SIZE
+        sta elevatorTile + 4 * ELEVATOR_SIZE
         stz loopX
         lda #$0001
         sta loopY
@@ -894,9 +994,10 @@ gameOverLine7:
 elevatorIndex:
         .word $0000
 
-; 0 or 1: the man's and the elevators' two frames
-animFrame:
-        .word $0001
+; Counts refreshes, for the elevators' two frames
+clock:
+        .word $0000
+
 ; 1 to 8, as shown
 building:
         .word $0000
@@ -917,39 +1018,33 @@ highTens:
 cheat:
         .word $0000
 
-; 6 elevators of 10 bytes: Y (line of the top), X (byte), the speed (lines a
-; step, up is negative), the tile (+animFrame) and the Y it was last drawn at
-ELEVATOR_SIZE = 10
+; 6 elevators, and the title screen's letters after them, which only use the
+; first 5 words
+.macro ELEVATOR xbyte, line, tile
+        .word line * 256        ; Y (the top)
+        .word xbyte             ; X, in bytes (2 pixels)
+        .word $0000             ; the speed when it moves: negative is up
+        .word tile              ; the first of 2, or a letter
+        .word line              ; the line it was last drawn at
+        .word $0000             ; refreshes until it goes, 0 while it moves
+        .word $0000             ; the Y it is going to
+.endmacro
 elevators:
-        .word $0020
-elevatorX:
-        .word $0018
-elevatorSpeed:
-        .word $0000
-elevatorTile:
-        .word $0010
-elevatorDrawn:
-        .word $0020
-        .word $0020,$0028,$0000
-elevator1Tile:
-        .word $0016,$0020
-        .word $0020,$0038,$0000
-elevator2Tile:
-        .word $0012,$0020
-        .word $0020,$0048,$0000
-elevator3Tile:
-        .word $0014,$0020
-        .word $0020,$0058,$0000
-elevator4Tile:
-        .word $0016,$0020
-        .word $0020,$0068,$0000
-elevator5Tile:
-        .word $0010,$0020
+elevatorX      = elevators + 2
+elevatorSpeed  = elevators + 4
+elevatorTile   = elevators + 6
+elevatorDrawn  = elevators + 8
+elevatorWait   = elevators + 10
+elevatorTarget = elevators + 12
+        ELEVATOR $18, 32, 0     ; drawBuilding sets the tiles, and
+        ELEVATOR $28, 32, 0     ; placeElevators where they are
+        ELEVATOR $38, 32, 0
+        ELEVATOR $48, 32, 0
+        ELEVATOR $58, 32, 0
+        ELEVATOR $68, 32, 0
 
-; After them, the title screen's letters: the same, with no speed there
-LETTERS = * - elevators
 .macro LETTER number, tile
-        .word LETTER_MIDDLE, LETTER_X + number * LETTER_STEP, $0000, tile, LETTER_MIDDLE
+        ELEVATOR LETTER_X + number * LETTER_STEP, LETTER_MIDDLE, tile
 .endmacro
         LETTER 0, 72            ; E
         LETTER 1, 73            ; L
@@ -961,13 +1056,13 @@ LETTERS = * - elevators
         LETTER 7, 75            ; R
         LETTER 8, 76            ; S
 
-; The man: X in bytes (2 pixels), Y the line of his top
+; The man: his top left, fixed point
 manX:
         .word $0000
 manY:
         .word $0000
 
-; 0 running right, 2 running left, 4 climbing (also his tile, +animFrame)
+; 0 running right, 2 running left, 4 climbing (also the first of his 2 tiles)
 manDir:
         .word $0000
 
@@ -977,17 +1072,39 @@ lastDir:
 lastX:
         .word $0000
 
-; The speed of each building: 65536ths of a step for each refresh of the
-; screen (60 a second), from the 1991 delay loop's timing on a 2.8 MHz IIGS:
-; 471, 440, 409, 377, 346, 315, 284 and 252 screen lines a step, and a
-; refresh is 262. The last was a little faster than one a refresh.
-stepSpeeds:
-        .word 262 * 65536 / 471, 262 * 65536 / 440, 262 * 65536 / 409
-        .word 262 * 65536 / 377, 262 * 65536 / 346, 262 * 65536 / 315
-        .word 262 * 65536 / 284, $FFFF
+; Not 0: an arrow key is down, so he runs
+manMoving:
+        .word $0000
 
-; The part of a step that has gone by
-stepTime:
+; The last key pressed, while a key is down, or 0
+heldKey:
+        .word $0000
+
+; The Y he is climbing to
+climbTo:
+        .word $0000
+
+; How hard each building is. The man's speed, and the elevators':
+manSpeeds:
+        .word $0140, $0148, $0150, $0160, $0170, $0180, $0190, $01A0
+elevatorSpeeds:
+        .word $0100, $0120, $0140, $0160, $0180, $01A0, $01C0, $0200
+; The least time an elevator is parked, and how long before it goes its lamp
+; turns green (refreshes). To be fair, that and the time it takes to get to him
+; from the next floor have to be more than he needs to run past.
+parkTimes:
+        .word 70, 64, 58, 52, 46, 40, 34, 28
+greenTimes:
+        .word 40, 37, 34, 31, 28, 25, 22, 20
+
+; This building's
+manSpeed:
+        .word $0000
+liftSpeed:
+        .word $0000
+parkTime:
+        .word $0000
+greenTime:
         .word $0000
 
 ; Not 0: the score or the men left have to be drawn again
@@ -1004,7 +1121,7 @@ key:
 hit:
         .word $0000
 
-; Frames since he was hit
+; Refreshes since he was hit
 dyingTime:
         .word $0000
 
@@ -1057,10 +1174,17 @@ drawGameElevators:
         sta elevatorEnd
         jsr drawElevators
 
+        lda manX
+        xba
+        and #$00FF
+        lsr a                   ; 2 pixels a byte
+        sta drawX
         lda manY
+        xba
+        and #$00FF
         jsr lineOffset
         clc
-        adc manX
+        adc drawX
         sta manAddr
         tax
         jsr saveBack
@@ -1069,10 +1193,36 @@ drawGameElevators:
         ldx manAddr
         lda dyingTime
         bne drawDeadMan
-        lda animFrame
-        clc
-        adc manDir
+        lda manDir
+        cmp #$0004
+        beq drawClimbing
+        lda manX                ; running: a new frame every 8 pixels
+        and #$0800
+        beq drawRunning
+        lda #$0001
+drawRunning:
+        ora manDir
         jsr tileAddress
+        tay
+        lda manX
+        and #$0100
+        beq drawEven
+        tya                     ; on an odd pixel: the shifted copy
+        clc
+        adc #.loword(manShifted - tiles)
+        bra drawTheMan
+drawEven:
+        tya
+        bra drawTheMan
+drawClimbing:
+        lda manY                ; and every 8 lines
+        and #$0800
+        beq drawRung
+        lda #$0001
+drawRung:
+        ora #$0004
+        jsr tileAddress
+drawTheMan:
         jsr drawMasked
         bra manDone
 drawDeadMan:
@@ -1090,6 +1240,9 @@ statusDone:
 drawElevators:
         ldy elevatorIndex
         lda elevators,y
+        xba
+        and #$00FF
+        sta drawLine
         sec
         sbc elevatorDrawn,y
         beq shaftDone
@@ -1101,7 +1254,7 @@ movedUp:
         eor #$FFFF
         inc a
         sta shaftLines          ; up: the lines below it
-        lda elevators,y
+        lda drawLine
         clc
         adc #$0010
 fixShaft:
@@ -1113,23 +1266,55 @@ fixShaft:
         jsr drawShaft
         ldy elevatorIndex
 shaftDone:
-        lda elevators,y
+        lda drawLine
         sta elevatorDrawn,y
         jsr lineOffset
         clc
         adc elevatorX,y
         tax
-        lda animFrame
+        cpy #LETTERS
+        bcs drawLetter
+        lda greenTime
+        cmp elevatorWait,y
+        bcc drawParked
+        lda clock               ; green: he fidgets
+        lsr a
+        lsr a
+        lsr a
+        and #$0001
         clc
         adc elevatorTile,y
         jsr tileAddress
         jsr drawBlock
+        lda #$AAAA
+        bra drawLamp
+drawParked:
+        lda elevatorTile,y
+        jsr tileAddress
+        jsr drawBlock
+        lda #$7777
+
+; The lamp: a bar, 2 lines, across the top of the elevator
+drawLamp:
+        .repeat 2, row
+        .repeat 4, col
+        sta SHR_BANK + SHR_PIXELS + row * 160 + col * 2,x
+        .endrepeat
+        .endrepeat
+        bra elevatorDone
+drawLetter:
+        lda elevatorTile,y
+        jsr tileAddress
+        jsr drawBlock
+elevatorDone:
         lda elevatorIndex
         clc
         adc #ELEVATOR_SIZE
         sta elevatorIndex
         cmp elevatorEnd
-        bne drawElevators
+        beq elevatorsDrawn
+        jmp drawElevators
+elevatorsDrawn:
         rts
 
 ; A = the offset of line A on the screen: * 160. Keeps X and Y.
@@ -1279,6 +1464,43 @@ deadPixelsDone:
         .a16
         rts
 
+; Make the running man's tiles (0 to 3) again a pixel to the right, for when he is
+; on an odd one. The last column of those tiles has to be empty.
+shiftMan:
+        ldx #$0000
+        sep #$20                ; a byte, 2 pixels, at a time
+        .a8
+shiftPixels:
+        txa
+        and #$07
+        bne shiftSame
+        lda #$FF                ; a new line: nothing comes in from the left
+        sta shiftLast
+shiftSame:
+        lda tiles,x
+        lsr a
+        lsr a
+        lsr a
+        lsr a
+        sta manShifted,x
+        lda shiftLast
+        asl a
+        asl a
+        asl a
+        asl a
+        ora manShifted,x
+        sta manShifted,x
+        lda tiles,x
+        sta shiftLast
+        inx
+        cpx #4 * 128
+        bne shiftPixels
+        rep #$20
+        .a16
+        rts
+shiftLast:
+        .byte $00
+
 ; Draw Y lines of an elevator shaft: the lines of its tile are all the same.
 drawShaft:
         phd
@@ -1305,19 +1527,13 @@ drawX:
         .word $0000
 shaftLines:
         .word $0000
+drawLine:
+        .word $0000
 
 .segment "BSS"        ; not in the file, and not cleared
 
 ; Where drawElevators stops
 elevatorEnd:
-        .res 2
-
-; The title's letters: where they are and their speeds, in half lines
-letterPos:
-        .res LETTER_COUNT * 2
-letterSpeed:
-        .res LETTER_COUNT * 2
-letterIndex:
         .res 2
 
 ; What is under the man: 16 lines of 8 bytes
@@ -1327,6 +1543,10 @@ spriteBack:
 ; And where it was: an offset on the screen
 manAddr:
         .res 2
+
+; The running man on odd pixels, from shiftMan
+manShifted:
+        .res 4 * 128
 
 ; The squashed man, from makeDeadMan
 deadMask:

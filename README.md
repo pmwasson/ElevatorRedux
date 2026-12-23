@@ -8,12 +8,16 @@ separate Elavators project.
 
 ## The game
 
-Use the right and left arrow keys to move your man back and forth across each
-floor of a building, avoiding the elevators that go up and down. Once he
-starts running he can't stop until he comes to a wall; to wait for an
-elevator, turn him right and left quickly. At the end of a floor he climbs
-the ladder to the next. There are 8 buildings, each one faster, and three
-men. Any key starts the game from the title screen; Esc quits at any time.
+Hold down the right or left arrow key to run along each floor of a building,
+past the elevators; let go to stop. At the end of a floor the man climbs the
+ladder to the next by himself. There are 8 buildings, each one faster, and three
+men.
+
+The elevators go from floor to floor and park at each one for a while. The light
+on top of an elevator is red while it is parked, and turns green shortly before
+it moves. Don't touch one, even when it is parked.
+
+Any key starts the game from the title screen; Esc quits at any time.
 
 ## Running it
 
