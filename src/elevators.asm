@@ -177,7 +177,7 @@ notPausing:
         sta titleChime
         lda #LETTER_PAUSE
         sta titlePause
-        jsr titleNote
+        jsr titleChord
         bra lettersMoved
 notInLine:
         jsr moveLetters
@@ -267,27 +267,41 @@ showStep:
         jsr updateSound         ; after drawing, which can't wait
         bra gameLoop
 
-; The title's chime: a note picked at random, but not the same one twice in a row.
-titleNote:
+; The title's chime: a chord of 2 notes picked at random, but not the same one twice
+; in a row.
+titleChord:
         ldx #$0003
         jsr random
-        cmp lastNote
-        bne newNote
-        inc a                   ; the next one up instead
+        cmp lastChord
+        bne newChord
+        inc a                   ; the next one instead
         and #$0007
-newNote:
-        sta lastNote
+newChord:
+        sta lastChord
+        asl a
         asl a
         tax
-        lda titleNotes,x
+        lda titleChords,x
         sta soundWanted + SOUND_CHIME * 2
+        lda titleChords+2,x
+        sta soundWanted + SOUND_CHIME2 * 2
         stz tuneNext            ; the last game's tune may still be playing
         rts
 
-; The scale of C, from C to C
-titleNotes:
-        .word CHIME_FREQ, CHIME_FREQ * 9 / 8, CHIME_FREQ * 5 / 4, CHIME_FREQ * 4 / 3
-        .word CHIME_FREQ * 3 / 2, CHIME_FREQ * 5 / 3, CHIME_FREQ * 15 / 8, CHIME_FREQ * 2
+; Thirds, fifths and sixths in the scale of C, from C to C. Their frequencies are in
+; simple ratios (5/4, 6/5, 3/2, 8/5), so they sound pure together.
+.macro CHORD num1, den1, num2, den2
+        .word CHIME_FREQ * num1 / den1, CHIME_FREQ * num2 / den2
+.endmacro
+titleChords:
+        CHORD 1, 1, 5, 4        ; C E
+        CHORD 1, 1, 3, 2        ; C G
+        CHORD 5, 4, 3, 2        ; E G
+        CHORD 4, 3, 5, 3        ; F A
+        CHORD 4, 3, 2, 1        ; F C
+        CHORD 3, 2, 15, 8       ; G B
+        CHORD 5, 3, 2, 1        ; A C
+        CHORD 5, 4, 2, 1        ; E C
 
 ; If the key A is S (or s), turn the sound off or on, and return with Z set.
 ; If not, A is still the key.
@@ -2104,8 +2118,8 @@ titleChime:
 titlePause:
         .res 2
 
-; The last note it played (0-7)
-lastNote:
+; The last chord it played (0-7)
+lastChord:
         .res 2
 
 ; The joystick: not 0 if there is one, its timer has been started before, elevators
