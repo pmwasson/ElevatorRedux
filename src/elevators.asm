@@ -914,8 +914,8 @@ ringBell:
 noBell:
         rts
 
-; Y = the elevator the man has to pass next: the first in front of him that he isn't
-; past yet (it can still hit him). At the end of a floor there is none, so the one
+; Y = the elevator the man has to pass next: the first in front of him that no part of
+; him is past yet: from then on he has made it, and the next one matters. At the end of a floor there is none, so the one
 ; nearest to him, as he has to turn around.
 findNext:
         lda manX
@@ -933,8 +933,6 @@ findDir:
 findRight:
         lda elevatorX,y         ; bytes: 2 pixels
         asl a
-        clc
-        adc #HIT_X - 1
         cmp findX
         bcs nextFound
         cpy #LETTERS - ELEVATOR_SIZE
@@ -949,10 +947,9 @@ findLeft:
 findLeftNext:
         lda elevatorX,y
         asl a
-        sec
-        sbc #HIT_X
         cmp findX
         bcc nextFound
+        beq nextFound
         cpy #$0000
         beq nextFound
         tya
