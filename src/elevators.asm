@@ -1194,7 +1194,85 @@ shaftLoop:
         ldy #$0004
         lda #$003D
         jsr drawTile
+        jsr decorate
         jsr drawStatus
+        rts
+
+; Decorate the building: DECOR_MIN to DECOR_MAX things picked at random, each in a
+; place of its own. Pictures and tables with a vase go on the floors, between the
+; shafts (never in one: the elevators would wipe them) and away from the ladders;
+; aerials and chimneys go on the roof. They cost no time later: the man puts back
+; whatever was behind him anyway.
+DECOR_MIN    = 3
+DECOR_MAX    = 8
+DECOR_TILE   = 11               ; a picture, a vase; from DECOR_ROOF, an aerial, a chimney
+DECOR_ROOF   = 2
+decorate:
+        ldx #$0003
+        jsr random
+        cmp #DECOR_MAX - DECOR_MIN + 1
+        bcs decorate            ; too many: try again
+        adc #DECOR_MIN          ; (carry is clear)
+        asl a
+        sta decorEnd
+        stz decorIndex
+decorNext:
+        ldx #$0002
+        jsr random
+        sta decorKind
+        cmp #DECOR_ROOF
+        bcs decorRoof
+decorColumn:                    ; columns 2 to 14, the even ones
+        ldx #$0003
+        jsr random
+        cmp #$0007
+        bcs decorColumn
+        inc a
+        asl a
+        sta decorX
+decorRow:                       ; the floors: rows 2 to 10, the even ones
+        ldx #$0003
+        jsr random
+        cmp #$0005
+        bcs decorRow
+        inc a
+        asl a
+        sta decorY
+        bra decorPlace
+decorRoof:                      ; columns 0 to 16 of the row above the building
+        ldx #$0005
+        jsr random
+        cmp #$0011
+        bcs decorRoof
+        sta decorX
+        stz decorY
+decorPlace:
+        lda decorY              ; is there something already?
+        xba
+        ora decorX
+        ldx decorIndex
+        sta decorPlaces,x
+        ldx #$0000
+decorTaken:
+        cpx decorIndex
+        beq decorFree
+        cmp decorPlaces,x
+        beq decorNext
+        inx
+        inx
+        bra decorTaken
+decorFree:
+        lda decorKind
+        clc
+        adc #DECOR_TILE
+        ldx decorX
+        ldy decorY
+        jsr drawTile
+        inc decorIndex
+        inc decorIndex
+        lda decorIndex
+        cmp decorEnd
+        bne decorNext
         rts
 
 ; The building, the score and the men left, at the right of the screen.
@@ -1962,6 +2040,21 @@ stickTaps:
 ; Not 0: one of its buttons was down at the last refresh
 buttonDown:
         .res 2
+
+; Decorations: the next one's index (2 bytes each) and where to stop, which it is
+; (0-3), its column and row, and those of all of them (row * 256 + column)
+decorIndex:
+        .res 2
+decorEnd:
+        .res 2
+decorKind:
+        .res 2
+decorX:
+        .res 2
+decorY:
+        .res 2
+decorPlaces:
+        .res DECOR_MAX * 2
 
 ; Where drawElevators stops
 elevatorEnd:

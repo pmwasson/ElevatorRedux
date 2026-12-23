@@ -20,8 +20,8 @@ Which tile is which (the game's tile numbers):
     7      an elevator shaft: the elevators erase themselves with it
     8      a ladder
     10     unused (it was the squashed man)
-    11, 12 unused: for inside the buildings (a picture, a table with a vase)
-    13, 14 unused: for the tops of the buildings (an aerial, a chimney)
+    11, 12 decorations inside the buildings: a picture, a table with a vase
+    13, 14 decorations on the roof: an aerial, a chimney
     15     blank: erases the squashed man when the next man comes
     16-47  the elevators: 4 sets of 4 kinds, 2 frames each (elevatorTiles).
            The game draws lights on the 2 x 2 pixels in all four corners

@@ -94,9 +94,11 @@ Built on Windows. The README has the game and the layout.
 - Score: floors climbed, two digits (`scoreTens`:`scoreOnes`), plus a high
   score kept while the program runs. After building 8 the
   end screen says "You Won!!" instead of "Game Over" (`won`).
-- Unused code left in: `setSeed`. Unused tiles: 11, 12 were
-  meant to decorate the inside of the buildings, 13, 14 (aerial, chimney)
-  their tops; 70 is black. 71-78 are the title's letters.
+- Decorations: `decorate` puts 3-8 in each building, picked at random when it is
+  drawn: pictures and vases (tiles 11, 12) on the floors between the shafts,
+  aerials and chimneys (13, 14) on the roof. Never in a shaft: the elevators
+  leave plain shaft behind. They cost nothing while playing.
+- Unused code left in: `setSeed`. Unused tiles: 10 is blank, 70 is black. 71-78 are the title's letters.
 - The man's running tiles (0-3) have a copy a pixel to the right for odd
   positions, made at the start (`shiftMan`): their last column has to stay
   empty. The knocked-out man is drawn on even pixels: 4 frames
