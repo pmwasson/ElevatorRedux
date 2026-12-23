@@ -1286,21 +1286,24 @@ shaftDone:
         adc elevatorTile,y
         jsr tileAddress
         jsr drawBlock
-        lda #$AAAA
+        lda #$00AA              ; color 10, green
         bra drawLamp
 drawParked:
         lda elevatorTile,y
         jsr tileAddress
         jsr drawBlock
-        lda #$7777
+        lda #$0077              ; color 7, red
 
-; The lamp: a bar, 2 lines, across the top of the elevator
+; The lamps: 2 x 2 pixels, a byte on 2 lines, in both top corners
 drawLamp:
-        .repeat 2, row
-        .repeat 4, col
-        sta SHR_BANK + SHR_PIXELS + row * 160 + col * 2,x
-        .endrepeat
-        .endrepeat
+        sep #$20
+        .a8
+        sta SHR_BANK + SHR_PIXELS,x
+        sta SHR_BANK + SHR_PIXELS + 7,x
+        sta SHR_BANK + SHR_PIXELS + 160,x
+        sta SHR_BANK + SHR_PIXELS + 160 + 7,x
+        rep #$20
+        .a16
         bra elevatorDone
 drawLetter:
         lda elevatorTile,y

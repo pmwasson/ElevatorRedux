@@ -56,8 +56,9 @@ Built on Windows. The README has the game and the layout.
 - Controls: the man runs while an arrow key is held (bit 7 of `KBDSTRB`, read:
   a key is down), and climbs by himself. Esc quits.
 - Elevators: all at one speed in a building (it never changes), from floor to
-  floor, parked at each for a random time. The lamp, a bar at the top, is red
-  while parked and green from `greenTime` before it goes until it parks again.
+  floor, parked at each for a random time. The lamps, 2 x 2 pixels in
+  both top corners of the tile (so keep the art out of there), are red while
+  parked and green from `greenTime` before it goes until it parks again.
   Touching one kills, parked or not. The player has to be able to trust
   these rules: the 1991 elevators changed speed at random at the top and bottom,
   which the user found unfair, as no skill helped.

@@ -23,7 +23,8 @@ Which tile is which (the game's tile numbers):
     11, 12 unused: for inside the buildings (a picture, a table with a vase)
     13, 14 unused: for the tops of the buildings (an aerial, a chimney)
     15     blank: erases the squashed man when the next man comes
-    16-47  the elevators: 4 sets of 4 kinds, 2 frames each (elevatorTiles)
+    16-47  the elevators: 4 sets of 4 kinds, 2 frames each (elevatorTiles).
+           The game draws lights on the 2 x 2 pixels in both top corners
     48-57  the digits 0-9 (their ASCII codes, $30-$39)
     58-61  BUILDING (2 tiles), LEVEL, MEN
     70     unused
