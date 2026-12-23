@@ -1528,15 +1528,15 @@ ladderTile:
 
 ; For each building: the wall tile, the ladder's top tile and the first
 ; elevator tile
-; They go from normal to crazy: business men, tiny men, monsters, then strange
-; objects; and the walls are wood, red, brown, wood, brown, red, gray and, at the end,
-; green with yellow circles.
+; They go from normal to crazy, never the same passengers or walls twice in a row:
+; business men and tiny men in turn, then monsters and strange objects; the walls are
+; wood, brown, red, wood, brown, gray, red and, at the end, green with yellow circles.
 wallTiles:
-        .word 68, 62, 6, 68, 6, 62, 64, 66
+        .word 68, 6, 62, 68, 6, 64, 62, 66
 ladderTiles:
-        .word 69, 63, 9, 69, 9, 63, 65, 67
+        .word 69, 9, 63, 69, 9, 65, 63, 67
 elevatorTiles:
-        .word 24, 24, 32, 32, 16, 16, 40, 40
+        .word 24, 32, 24, 32, 16, 40, 16, 40
 
 ; Wait for the start of the next vertical blank.
 waitVBL:
