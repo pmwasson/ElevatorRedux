@@ -544,7 +544,7 @@ gameOver:
 continueGame:
         jmp showStep
 
-; Text screen: GAME OVER, or YOU WON, with the high score and this game's score;
+; Text screen: GAME OVER, or YOU WON (after showWin), with the high score and this game's score;
 ; waits for a key (Esc quits).
 showGameOver:
         ldx #$0000              ; clear the text screen first
@@ -850,6 +850,7 @@ allBuildingsDone:
         sta won
         lda #tuneWin
         jsr startTune
+        jsr showWin
         jmp endGame
 
 ; Put each elevator on a floor picked at random, parked, going up or down.
@@ -2100,6 +2101,721 @@ manShifted:
 ; The knocked-out man, from makeDeadMan: for each frame a mask and an image
 deadMan:
         .res STAR_FRAMES * 256
+.segment "CODE"
+
+; He has done all 8 buildings: he hops on the last one's roof, at the bottom of the
+; screen, under YOU WON! and fireworks, until a key or a button (Esc quits).
+;
+; ROCKETS rockets each go up, burst into BURST stars, and go up again after a wait.
+; Everything that moves is worked out first, then drawn from the start of the
+; vertical blank. Each star keeps the screen under it, so they can go over anything;
+; they are taken off in the opposite order. He is drawn last, so he is in front.
+; Places are fixed point here too, but in 64ths of a pixel, as X goes up to 319, and
+; signed.
+ROCKETS     = 3
+BURST       = 16
+BURST_TIME  = 80                ; refreshes until its stars are gone
+ROOF_LINE   = 184
+WIN_MAN     = (ROOF_LINE - 16) * 160 + 76
+HIDDEN      = $FFFF             ; a star's line, or its place on the screen
+
+; A star: the direct page is on it
+.struct STAR
+        xx      .word           ; its left and top (it is 3 x 3 pixels)
+        yy      .word
+        speedX  .word           ; for each refresh
+        speedY  .word
+        drawn   .word           ; where it is on the screen now: an offset
+        under   .res 6          ; and what was there: a word on each of 3 lines
+        place   .word           ; where to draw it next
+        maskEnd .word           ; how: ANDed, then ORed. The first and last lines,
+        drawEnd .word
+        maskMid .word           ; and the middle one
+        drawMid .word
+        color   .word           ; the same in all 4 pixels
+        spare   .res 4
+.endstruct
+STAR_SIZE   = .sizeof(STAR)
+STARS_END   = stars + ROCKETS * BURST * STAR_SIZE
+
+showWin:
+        jsr clearScreen
+        jsr drawSky
+        ldx #$0000
+winPicture:                     ; the letters, and what is on the roof
+        phx
+        lda winPictures+2,x
+        pha
+        lda winPictures,x
+        tax
+        pla
+        jsr tileAddress
+        jsr drawBlock
+        pla
+        clc
+        adc #$0004
+        tax
+        cpx #winPicturesEnd - winPictures
+        bne winPicture
+        ldx #ROOF_LINE * 160
+winRoof:
+        phx
+        lda #$0006              ; bricks
+        jsr tileAddress
+        jsr drawBlock
+        pla
+        clc
+        adc #$0008
+        tax
+        cpx #(ROOF_LINE + 1) * 160
+        bne winRoof
+
+        lda #stars              ; no stars yet
+        tax
+winNoStar:
+        lda #HIDDEN
+        sta a:STAR::yy,x
+        sta a:STAR::drawn,x
+        txa
+        clc
+        adc #STAR_SIZE
+        tax
+        cpx #STARS_END
+        bne winNoStar
+        ldx #(ROCKETS - 1) * 2
+winRocketWaits:
+        stz rocketState,x
+        lda rocketStarts,x
+        sta rocketTime,x
+        dex
+        dex
+        bpl winRocketWaits
+        ldx #WIN_MAN
+        stx manAddr
+        jsr saveBack
+        stz winClock
+        lda #$0001              ; what is down has to be let go first
+        sta winHeld
+        sta buttonDown
+
+winLoop:
+        inc winClock
+        jsr moveFireworks
+        lda winClock            ; a hop every 32 refreshes
+        and #$001F
+        tax
+        lda winHops,x
+        and #$00FF
+        sta winHop
+        jsr lineOffset
+        eor #$FFFF
+        sec
+        adc #WIN_MAN
+        sta winManNext
+        jsr waitVBL
+        ldx manAddr
+        lda #spriteBack
+        jsr drawBlock
+        jsr drawStars
+        ldx winManNext
+        stx manAddr
+        jsr saveBack
+        lda winHop              ; his arms go up when he does
+        cmp #$0004
+        lda #88
+        adc #$0000              ; (carry: he is up)
+        jsr tileAddress
+        ldx manAddr
+        jsr drawMasked
+        jsr updateSound
+
+        jsr checkButton
+        bne winDone
+        lda winHeld
+        beq winKey
+        sep #$20
+        .a8
+        lda KBDSTRB             ; bit 7: a key is down. Clears KBD's bit 7 too
+        rep #$20
+        .a16
+        and #$0080
+        sta winHeld
+winAgain:
+        jmp winLoop
+winKey:
+        lda KBD
+        and #$0080
+        beq winAgain
+        lda KBD
+        and #$007F
+        sta KBDSTRB
+        jsr checkSoundKey
+        beq winAgain
+        cmp #KEY_ESC
+        bne winDone
+        pla                     ; the return address: we don't go back
+        jmp quit
+winDone:
+        rts
+
+; The sky: color 1, the background, is different in each of the 16 palettes, and
+; each is for 12 lines. The fireworks have some brighter colors. Then a few small
+; stars, far away.
+drawSky:
+        ldx #$0000              ; palette by palette
+        ldy #$0000              ; in skyColors
+skyPalette:
+        phy
+        ldy #$0000
+skyColor:
+        lda winPalette,y
+        sta SHR_BANK + SHR_PALETTE,x
+        inx
+        inx
+        iny
+        iny
+        cpy #32
+        bne skyColor
+        ply
+        lda skyColors,y
+        sta SHR_BANK + SHR_PALETTE - 30,x
+        iny
+        iny
+        cpy #32
+        bne skyPalette
+        ldx #$0000
+        sep #$20
+        .a8
+        lda #$00
+skyBand:
+        ldy #12
+skyLine:
+        sta SHR_BANK + SHR_SCB,x
+        inx
+        cpx #200
+        beq skyDone
+        dey
+        bne skyLine
+        cmp #$0F                ; the last one goes on to the bottom
+        beq skyBand
+        inc a
+        bra skyBand
+skyDone:
+        rep #$20
+        .a16
+        ldy #48
+farStar:
+        ldx #14                 ; lines 0 to 102
+        jsr random
+        tax
+        sep #$20
+        .a8
+        lda SHR_BANK + SHR_PIXELS,x
+        cmp #$11
+        bne farStarDone         ; not on a letter
+        tya
+        and #$01
+        beq farStarDim
+        lda #$1F - $13
+farStarDim:
+        clc
+        adc #$13
+        sta SHR_BANK + SHR_PIXELS,x
+farStarDone:
+        rep #$20
+        .a16
+        dey
+        bne farStar
+        rts
+
+; Move the rockets and their stars, and work out how to draw them.
+moveFireworks:
+        phd
+        ldx #$0000
+moveRocket:
+        stx rocketIndex
+        txa                     ; its stars: BURST * STAR_SIZE is 512
+        xba
+        clc
+        adc #stars
+        sta rocketStars
+        tcd
+        lda rocketState,x
+        bne rocketGoes
+        dec rocketTime,x
+        beq rocketLaunch
+        jmp rocketMoved
+
+; State 0 is over: launch it, with a speed that gets it 40% to 70% up the screen
+rocketLaunch:
+        inc rocketState,x
+        ldx #$0007
+        jsr random
+        pha
+        ldx #$0006
+        jsr random
+        clc
+        adc 1,s
+        plx
+        clc
+        adc #64
+        xba                     ; * 64
+        lsr a
+        lsr a
+        sta z:STAR::xx
+        lda #(ROOF_LINE - 3) * 64
+        sta z:STAR::yy
+        ldx #$0005
+        jsr random
+        sec
+        sbc #$0010
+        sta z:STAR::speedX
+        ldx #$0005
+        jsr random
+        eor #$FFFF
+        clc
+        adc #.loword(-154)
+        sta z:STAR::speedY
+        ldx #$0003
+        jsr random
+        asl a
+        tay
+        lda fireColors,y
+        ldx rocketStars
+        ldy #BURST
+rocketColor:
+        sta a:STAR::color,x
+        pha
+        txa
+        clc
+        adc #STAR_SIZE
+        tax
+        pla
+        dey
+        bne rocketColor
+        jmp rocketMoved
+
+rocketGoes:
+        cmp #$0001
+        beq rocketUp
+        jmp moveBurst
+
+; State 1, going up: its first star is the rocket, and slows down until it bursts.
+; The next 8 are sparks, that it leaves behind.
+rocketUp:
+        lda winClock
+        lsr a
+        and #$0007
+        inc a
+        asl a                   ; * STAR_SIZE
+        asl a
+        asl a
+        asl a
+        asl a
+        clc
+        adc rocketStars
+        tay
+        lda z:STAR::xx
+        sta a:STAR::xx,y
+        clc
+        adc z:STAR::speedX
+        sta z:STAR::xx
+        lda z:STAR::yy
+        sta a:STAR::yy,y
+        clc
+        adc z:STAR::speedY
+        sta z:STAR::yy
+        lda z:STAR::speedY
+        inc a
+        inc a
+        sta z:STAR::speedY
+        clc
+        adc #20
+        bpl rocketBursts
+        jmp rocketMoved
+
+; All its stars start where it is, in a ring, or in two (every other one slower)
+rocketBursts:
+        inc rocketState,x
+        stz rocketTime,x
+        ldx #$0007
+        jsr random
+        pha
+        clc
+        adc #BOOM_FREQ / 3
+        sta soundWanted + SOUND_BOOM * 2
+        pla
+        and #$0001
+        sta burstRings
+        ldy rocketStars
+        ldx #$0000
+burstStar:
+        lda z:STAR::xx
+        sta a:STAR::xx,y
+        lda z:STAR::yy
+        sta a:STAR::yy,y
+        lda burstSpeeds,x
+        jsr burstSpeed
+        sta a:STAR::speedX,y
+        lda burstSpeeds+2,x
+        jsr burstSpeed
+        sta a:STAR::speedY,y
+        tya
+        clc
+        adc #STAR_SIZE
+        tay
+        inx
+        inx
+        inx
+        inx
+        cpx #BURST * 4
+        bne burstStar
+        jmp rocketMoved
+
+; State 2: its stars slow down in the air, and fall
+moveBurst:
+        inc rocketTime,x
+        lda rocketTime,x
+        cmp #BURST_TIME
+        beq burstOver
+        ldy #BURST
+burstMove:
+        lda z:STAR::speedX
+        jsr slowDown
+        sta z:STAR::speedX
+        clc
+        adc z:STAR::xx
+        sta z:STAR::xx
+        lda z:STAR::speedY
+        jsr slowDown
+        inc a
+        sta z:STAR::speedY
+        clc
+        adc z:STAR::yy
+        sta z:STAR::yy
+        tdc
+        clc
+        adc #STAR_SIZE
+        tcd
+        dey
+        bne burstMove
+        bra rocketMoved
+burstOver:
+        stz rocketState,x
+        ldx #$0005
+        jsr random
+        clc
+        adc #$0005
+        ldx rocketIndex
+        sta rocketTime,x
+        ldx rocketStars
+        ldy #BURST
+burstHide:
+        lda #HIDDEN
+        sta a:STAR::yy,x
+        txa
+        clc
+        adc #STAR_SIZE
+        tax
+        dey
+        bne burstHide
+
+rocketMoved:
+        jsr placeStars
+        ldx rocketIndex
+        inx
+        inx
+        cpx #ROCKETS * 2
+        beq rocketsMoved
+        jmp moveRocket
+rocketsMoved:
+        pld
+        rts
+
+; Halve the speed A for every other star of a burst (X / 4 is which), if it is in
+; two rings.
+burstSpeed:
+        pha
+        txa
+        lsr a
+        lsr a
+        and burstRings
+        beq burstFast
+        pla
+        cmp #$8000              ; its sign
+        ror a
+        rts
+burstFast:
+        pla
+        rts
+
+; Take 1/32 off the speed A, rounded so that both directions are the same.
+slowDown:
+        sta starTemp
+        clc
+        adc #$0010
+        .repeat 5
+        cmp #$8000
+        ror a
+        .endrepeat
+        eor #$FFFF
+        sec
+        adc starTemp
+        rts
+
+; Where and how to draw each star of the rocket rocketIndex. A star is a white dot
+; with 4 colored ones around it, or, small, just a colored dot. In a burst they
+; are all big at first, then twinkle, then are small and blink.
+placeStars:
+        lda rocketStars
+        tcd
+        ldy #$0000              ; which star
+placeStar:
+        lda z:STAR::yy
+        bmi starHidden
+        jsr divide64
+        cmp #ROOF_LINE - 2
+        bcs starHidden          ; behind the roof
+        jsr lineOffset
+        sta starTemp
+        lda z:STAR::xx
+        bmi starHidden
+        jsr divide64
+        cmp #317
+        bcs starHidden
+        pha
+        lsr a                   ; 2 pixels a byte
+        clc
+        adc starTemp
+        sta z:STAR::place
+        pla
+        and #$0001              ; an odd pixel?
+        asl a
+        tax
+        phx
+        ldx rocketIndex
+        lda rocketState,x
+        cmp #$0002
+        beq starInBurst
+        plx
+        cpy #$0000              ; going up: the rocket is big, its sparks small
+        beq starBig
+        bra starSmall
+starInBurst:
+        tya
+        asl a
+        asl a
+        clc
+        adc rocketTime,x
+        and #$0004              ; on or off
+        sta starTemp
+        lda rocketTime,x
+        plx
+        cmp #30
+        bcc starBig
+        cmp #58
+        bcs starFades
+        lda starTemp
+        beq starBig
+        bra starSmall
+starFades:
+        lda starTemp
+        bne starSmall
+starHidden:
+        lda #HIDDEN
+        sta z:STAR::place
+        bra starPlaced
+starBig:
+        lda starDots,x
+        eor #$FFFF
+        sta z:STAR::maskEnd
+        lda z:STAR::color
+        and starDots,x
+        sta z:STAR::drawEnd
+        lda starSides,x
+        ora starDots,x
+        eor #$FFFF
+        sta z:STAR::maskMid
+        lda z:STAR::color
+        and starSides,x
+        ora starDots,x
+        sta z:STAR::drawMid
+        bra starPlaced
+starSmall:
+        lda #$FFFF
+        sta z:STAR::maskEnd
+        stz z:STAR::drawEnd
+        lda starDots,x
+        eor #$FFFF
+        sta z:STAR::maskMid
+        lda z:STAR::color
+        and starDots,x
+        sta z:STAR::drawMid
+starPlaced:
+        tdc
+        clc
+        adc #STAR_SIZE
+        tcd
+        iny
+        cpy #BURST
+        beq starsPlaced
+        jmp placeStar
+starsPlaced:
+        rts
+
+divide64:
+        .repeat 6
+        lsr a
+        .endrepeat
+        rts
+
+; Take all the stars off the screen, the last one first, and draw them again.
+drawStars:
+        phd
+        SCREENBANK
+        lda #STARS_END - STAR_SIZE
+eraseStar:
+        tcd
+        ldx z:STAR::drawn
+        bmi starErased
+        .repeat 3, row
+        lda z:STAR::under + row * 2
+        sta a:SHR_PIXELS + row * 160,x
+        .endrepeat
+starErased:
+        tdc
+        sec
+        sbc #STAR_SIZE
+        cmp #stars
+        bcs eraseStar
+        lda #stars
+drawStar:
+        tcd
+        ldx z:STAR::place
+        stx z:STAR::drawn
+        bmi starDrawn
+        .repeat 3, row
+        lda a:SHR_PIXELS + row * 160,x
+        sta z:STAR::under + row * 2
+        .if row = 1
+        and z:STAR::maskMid
+        ora z:STAR::drawMid
+        .else
+        and z:STAR::maskEnd
+        ora z:STAR::drawEnd
+        .endif
+        sta a:SHR_PIXELS + row * 160,x
+        .endrepeat
+starDrawn:
+        tdc
+        clc
+        adc #STAR_SIZE
+        cmp #STARS_END
+        bne drawStar
+        plb
+        pld
+        rts
+
+; The pixels of a star in a word, when it starts on an even pixel and on an odd one:
+; the one in the middle, and those on its left and right
+starDots:
+        .word $000F, $F000
+starSides:
+        .word $F0F0, $0F0F
+
+; A burst: X and Y speeds around a circle
+burstSpeeds:
+        .word .loword(98), .loword(16)
+        .word .loword(83), .loword(47)
+        .word .loword(56), .loword(70)
+        .word .loword(20), .loword(82)
+        .word .loword(-20), .loword(82)
+        .word .loword(-56), .loword(70)
+        .word .loword(-83), .loword(47)
+        .word .loword(-98), .loword(16)
+        .word .loword(-98), .loword(-16)
+        .word .loword(-83), .loword(-47)
+        .word .loword(-56), .loword(-70)
+        .word .loword(-20), .loword(-82)
+        .word .loword(20), .loword(-82)
+        .word .loword(56), .loword(-70)
+        .word .loword(83), .loword(-47)
+        .word .loword(98), .loword(-16)
+
+fireColors:
+        .word $6666, $7777, $8888, $9999, $AAAA, $CCCC, $EEEE, $FFFF
+
+; Refreshes until the first launches
+rocketStarts:
+        .word 20, 55, 100
+
+; How high he is in his hop
+winHops:
+        .repeat 32, i
+        .byte i * (31 - i) / 16
+        .endrepeat
+
+; The palettes: like palette 0, but for the sky (color 1) and brighter 6, 7, 8 and $C
+winPalette:
+        .word $0000,$0001,$0777,$0AAA,$0CCC,$0B63,$0F90,$0F33
+        .word $077F,$0FF0,$00F0,$0070,$0F6C,$0630,$00DF,$0FFF
+skyColors:
+        .word $0001,$0001,$0002,$0002,$0003,$0103,$0104,$0204
+        .word $0305,$0405,$0506,$0716,$0825,$0A35,$0C43,$0E62
+
+; Where on the screen (an offset), and which tile
+.macro PICTURE tile, xbyte, line
+        .word (line) * 160 + xbyte, tile
+.endmacro
+winPictures:
+        PICTURE 83, 41, 12      ; YOU
+        PICTURE 74, 51, 12
+        PICTURE 84, 61, 12
+        PICTURE 85, 80, 12      ; WON!
+        PICTURE 74, 90, 12
+        PICTURE 86, 100, 12
+        PICTURE 87, 110, 12
+        PICTURE 13, 10, ROOF_LINE - 16
+        PICTURE 14, 26, ROOF_LINE - 16
+        PICTURE 13, 46, ROOF_LINE - 16
+        PICTURE 14, 104, ROOF_LINE - 16
+        PICTURE 14, 118, ROOF_LINE - 16
+        PICTURE 13, 138, ROOF_LINE - 16
+winPicturesEnd:
+
+.segment "BSS"
+
+; The fireworks
+stars:
+        .res ROCKETS * BURST * STAR_SIZE
+
+; For each rocket: 0 waiting, 1 going up, 2 burst; refreshes until it goes, or since
+; it burst
+rocketState:
+        .res ROCKETS * 2
+rocketTime:
+        .res ROCKETS * 2
+
+; The one being moved (* 2), and its first star; 1 if it bursts in two rings
+rocketIndex:
+        .res 2
+rocketStars:
+        .res 2
+burstRings:
+        .res 2
+starTemp:
+        .res 2
+
+; Refreshes; how high the man is, and where that is on the screen; not 0: a key has
+; been down since he won
+winClock:
+        .res 2
+winHop:
+        .res 2
+winManNext:
+        .res 2
+winHeld:
+        .res 2
 .segment "CODE"
 
 ; Fill the screen with color 1, SCBs 0 (320 mode, palette 0), and set

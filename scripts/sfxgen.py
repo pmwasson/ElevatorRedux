@@ -75,8 +75,24 @@ def chime():        # a note (C5) for the tunes
                  [(1, 1.0), (2, 0.35), (3, 0.15)], volume=0.8)
 
 
+def boom():         # a firework: a thump and crackling. To be played 3 times slower
+    rng = random.Random(2)
+    count, low, values = int(0.18 * RATE), 0.0, []
+    for i in range(count):
+        t = i / RATE
+        noise = rng.uniform(-1, 1)
+        low += (noise - low) * 0.35
+        crackle = noise if rng.random() < 0.12 else 0
+        thump = math.sin(2 * math.pi * (330 * t - 500 * t * t))
+        values.append((1.6 * low * math.exp(-t * 22) + thump * math.exp(-t * 30)
+                       + 0.5 * crackle * math.exp(-t * 12))
+                      * min(1.0, t * 3000, (count - i) / 100))
+    peak = max(abs(v) for v in values)
+    return [v / peak * 0.9 for v in values]
+
+
 # the table's size: 256 << S bytes
-SOUNDS = [(hit, 5), (step, 3), (rung, 3), (ding, 3), (chime, 3)]
+SOUNDS = [(hit, 5), (step, 3), (rung, 3), (ding, 3), (chime, 3), (boom, 3)]
 
 
 def to_doc(values, size):

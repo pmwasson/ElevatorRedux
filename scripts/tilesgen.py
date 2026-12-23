@@ -1,6 +1,6 @@
 """The tiles (tiles.bin) as a PNG, to draw in Aseprite, and back.
 
-tiles.bin is 83 tiles of 16 x 16 pixels, Super Hi-Res 320 mode: 4 bits
+tiles.bin is 90 tiles of 16 x 16 pixels, Super Hi-Res 320 mode: 4 bits
 a pixel (the left one in the high nibble), 8 bytes a line, 128 bytes a tile,
 tile N at N * 128. drawTile copies a tile over the screen; drawSprite (the
 man) ANDs it on, so his color 15 ($F) pixels let the background through.
@@ -31,6 +31,8 @@ Which tile is which (the game's tile numbers):
     71-78  the title's letters: A E L O R S T V
     79-82  the man knocked out, with stars circling his head: 4 frames, each star
            goes 1/4 of the way to the next one's place. Color 1 is see-through
+    83-87  more letters, for YOU WON!: Y U W N !
+    88, 89 the man on the roof when he has won (ANDed on): standing, in the air
 """
 
 import sys
@@ -38,7 +40,7 @@ from PIL import Image
 
 TILE = 16
 ACROSS = 8
-COUNT = 83
+COUNT = 90
 BYTES = TILE * TILE // 2
 
 # palette 0 ($0RGB), from src/elevators.asm (palette)

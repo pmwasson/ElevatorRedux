@@ -92,14 +92,19 @@ Built on Windows. The README has the game and the layout.
   off or on. The samples are synthesized by `scripts/sfxgen.py`, bigger ones
   first. Claude can't hear them: the user judges how they sound.
 - Score: floors climbed, two digits (`scoreTens`:`scoreOnes`), plus a high
-  score kept while the program runs. After building 8 the
-  end screen says "You Won!!" instead of "Game Over" (`won`).
+  score kept while the program runs. After building 8
+  comes `showWin`, then the end screen says "You Won!!" instead of "Game Over" (`won`).
+- The win screen (`showWin`): the man hops on the roof under YOU WON! and
+  fireworks. The sky is color 1, different in each of the 16 palettes (12 lines
+  each; `clearScreen` puts palette 0 back). 3 rockets of 16 stars; each star keeps
+  the screen under it, and they come off in the opposite order. Drawing takes up to
+  64 lines, and everything about 240 of the 262: no room for more stars.
 - Decorations: `decorate` puts 3-10 in each building (1 to 4 on the
   roof, at least 2 inside), picked at random when it is
   drawn: pictures and vases (tiles 11, 12) on the floors between the shafts,
   aerials and chimneys (13, 14) on the roof. Never in a shaft: the elevators
   leave plain shaft behind. They cost nothing while playing.
-- Unused code left in: `setSeed`. Unused tiles: 10 is blank, 70 is black. 71-78 are the title's letters.
+- Unused code left in: `setSeed`. Unused tiles: 10 is blank, 70 is black. 71-78 are the title's letters, 83-87 more of them for YOU WON!, 88-89 the man cheering.
 - The man's running tiles (0-3) have a copy a pixel to the right for odd
   positions, made at the start (`shiftMan`): their last column has to stay
   empty. The knocked-out man is drawn on even pixels: 4 frames
@@ -126,8 +131,9 @@ Keep to these:
 
 ## Ideas for modernizing (not done yet)
 
-A fancier win screen (it is the game over screen with other words). Not saving the
-high score to disk: the user doesn't want it, as scores don't vary much.
+Memory: about 2.3K is left below $BF00. To get more, load the sounds (18K of samples,
+only needed until they are in the Ensoniq's RAM) from a file. Not saving the high
+score to disk: the user doesn't want it, as scores don't vary much.
 
 ## Coding conventions
 
