@@ -67,6 +67,19 @@ isIIgs:
         .i16
         phk
         plb
+
+; Full speed, whatever the Control Panel says, and not slower for a disk motor. At 1 MHz
+; drawing takes so long that the beam gets to the top floor while the man is off it.
+        sep #$20
+        .a8
+        lda SPEED
+        sta oldSpeed
+        and #$F0
+        ora #$80
+        sta SPEED
+        rep #$20
+        .a16
+
         jsr makeDeadMan
         jsr shiftMan
         jsr stirSeed
@@ -411,6 +424,8 @@ restoreVideo:
         sta NEWVIDEO
         lda oldShadow
         sta SHADOW
+        lda oldSpeed
+        sta SPEED
         lda oldBorder
         sta CLOCKCTL
         lda oldTextColor
@@ -1385,6 +1400,8 @@ oldTextColor:
 oldVideo:
         .byte $00
 oldShadow:
+        .byte $00
+oldSpeed:
         .byte $00
 old80Columns:                   ; bit 7: on
         .byte $00

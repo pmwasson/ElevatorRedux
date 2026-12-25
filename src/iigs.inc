@@ -24,6 +24,7 @@ VERTCNT     = $E1C02E   ; where the beam is: the line,
 HORIZCNT    = $E1C02F   ; and across it
 CLOCKCTL    = $E1C034   ; low nibble: the border color
 SHADOW      = $E1C035   ; what not to shadow, a bit each
+SPEED       = $E1C036   ; bit 7: 2.8 MHz, bits 0-3: slow down while a disk motor is on
 SHADOW_NONE = $1E       ; no hi-res or Super Hi-Res page (text still is)
 
 ; The joystick: reading PTRIG starts its timers. STICKX's bit 7 is set until the
