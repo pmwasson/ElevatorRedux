@@ -34,7 +34,9 @@ STICKX      = $E1C064
 PTRIG       = $E1C070
 
 ; The Ensoniq sound chip (DOC): SOUNDCTL picks its registers or its 64K of RAM
-SOUNDCTL    = $E1C03C   ; bit 7: busy, 6: RAM, 5: auto-increment, 0-3: volume
+SOUNDCTL    = $E1C03C   ; bit 7: busy, 6: RAM, 5: auto-increment, 0-3: volume (a real
+                        ; IIGS reads those as 1s, whatever the volume is)
+CONTROL_VOLUME = $E100CA ; the volume in the Control Panel (low 4 bits)
 SOUNDDATA   = $E1C03D   ; (read it twice: the first is stale)
 SOUNDADRL   = $E1C03E   ; the register, or the address in RAM
 SOUNDADRH   = $E1C03F
@@ -46,6 +48,7 @@ DOC_VOLUME  = $40
 DOC_POINTER = $80       ; the page of its samples in RAM
 DOC_CONTROL = $A0
 DOC_SIZE_RES = $C0
+DOC_OSC_IRQ = $E0       ; bit 7 clear: an interrupt was waiting (reading clears it)
 DOC_OSC_ENABLE_REG = $E1 ; (oscillators - 1) * 2
 DOC_HALT    = $01       ; in DOC_CONTROL
 DOC_ONE_SHOT = $02      ; play once, then halt

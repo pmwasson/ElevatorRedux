@@ -86,20 +86,17 @@ tuneWin:                        ; C E G C E G, up two octaves
 ; Keep the user's volume, halt the oscillators, and copy the samples to sound
 ; RAM. The oscillators then keep their volume, table and size.
 soundInit:
-        jsr soundBusy
-        sep #$20
-        .a8
-        lda SOUNDCTL
-        rep #$20
-        .a16
+        lda CONTROL_VOLUME      ; (not from SOUNDCTL: that always reads as the loudest)
         and #$000F
         sta glueRegs
+        php
+        sei
         ldy #DOC_OSC_ENABLE_REG
         jsr docRead
         sta savedEnable
         lda #DOC_OSC_ENABLE
-        jsr docWrite
-        jsr haltAll
+        jsr setOscillators
+        plp
 
         jsr soundBusy
         sep #$20
@@ -164,11 +161,41 @@ soundSizes:
 
 ; Silence, and the oscillator count as it was.
 soundShutdown:
-        jsr haltAll
-        ldy #DOC_OSC_ENABLE_REG
+        php
+        sei
         lda savedEnable
-        jmp docWrite
+        jsr setOscillators
+        plp
+        rts
 
+; Enable as many oscillators as A says (for DOC_OSC_ENABLE_REG), with interrupts off. All
+; 32 are halted, before and after, and no interrupt is left waiting: an oscillator that
+; isn't enabled loses its registers after a second or so, and they come back as $FF, which
+; asks for an interrupt. ProDOS would stop with "Unclaimed Sound Interrupt" after we quit.
+setOscillators:
+        pha
+        jsr haltEvery
+        pla
+        ldy #DOC_OSC_ENABLE_REG
+        jsr docWrite
+        jsr haltEvery
+        ldx #64                 ; more than there can be
+        ldy #DOC_OSC_IRQ
+clearInterrupt:
+        jsr docRead
+        and #$0080
+        bne noInterrupt
+        dex
+        bne clearInterrupt
+noInterrupt:
+        rts
+
+; Halt all 32 oscillators, enabled or not, with their interrupts off.
+haltEvery:
+        ldy #DOC_CONTROL + 31
+        bra haltNext
+
+; Halt the ones we use.
 haltAll:
         ldy #DOC_CONTROL + DOC_OSCILLATORS - 1
 haltNext:
